@@ -56,8 +56,6 @@ from .rename_planner import (
     resolve_unique_destination,
 )
 from .filesystem import (
-    TEMP_PREFIXES,
-    TEMP_SUFFIXES,
     is_file_stable,
     is_probably_temp,
 )
@@ -67,7 +65,6 @@ from .metadata_tools import (
     TAGS_TO_EXTRACT,
     _canonicalize_paranoia_output,
     _truncate_utf8,
-    build_stamp_args,
     build_tag_writeback_cmd,
     check_jpegtran,
     extract_icc_profile,
@@ -82,9 +79,6 @@ from .state import (
 )
 
 from .summary import (
-    _SCRUB_RESULT_REASON_KINDS,
-    _SUMMARY_COUNTER_FIELDS,
-    _SUMMARY_SCHEMA_VERSION,
     _abort_run,
     _format_machine_summary,
     _scrub_result_to_file_outcome,
@@ -241,7 +235,6 @@ def setup_logger(level: str = "info"):
     return logger
 
 
-# Will be set/overridden in main()
 log = logging.getLogger("scrubexif")
 
 DEBUG_ENV_VARS = (
@@ -3087,11 +3080,10 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         raise ValueError("summary must be a ScrubSummary")
 
     require_force_for_root()
-    global log
     if args.debug:
         args.log_level = "debug"
 
-    log = setup_logger(args.log_level)
+    setup_logger(args.log_level)
 
     ctx = default_context()
     ctx = ScrubContext(
