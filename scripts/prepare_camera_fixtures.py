@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
         "--manifest",
         type=Path,
         default=None,
-        help="Manifest path (default: OUTPUT_DIR/manifest.json)",
+        help="Manifest path (default: <output-dir>/manifest.json)",
     )
     parser.add_argument(
         "--serial-prefix",

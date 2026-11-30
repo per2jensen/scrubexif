@@ -1,6 +1,10 @@
 # Plan: Split scrub.py — phase 1 (three low-risk extractions)
 
-## Current shape
+> Status: ✅ Phase 1 and ✅ Phase 2 are both implemented and verified by the
+> full test suite. The descriptions below document the starting state before
+> the split.
+
+## Original shape (before the split)
 
 `scrubexif/scrub.py` is ~4,488 lines with ~90 module-level names. Its module
 globals split into two groups:
@@ -13,11 +17,11 @@ globals split into two groups:
   `PROCESSED_DIR`, `ERRORS_DIR`, `SHOW_CONTAINER_PATHS`, `STATE_FILE`,
   `_warned_state_disabled`.
 
-The mutable group is actively monkeypatched by tests (for example
+The mutable group was actively monkeypatched by tests (for example
 `monkeypatch.setattr(scrub, "STATE_FILE", ...)` and `scrub.PHOTOS_ROOT`), so
-removing it cleanly needs coordinated test updates. This first phase extracts
-three self-contained, behavior-preserving chunks and makes their constants
-immutable; the mutable globals are handled in phase 2.
+removing it cleanly needed coordinated test updates. Phase 1 extracted three
+self-contained, behavior-preserving chunks and made their constants immutable;
+the mutable globals were then removed in phase 2.
 
 ## Phase 1 extractions
 
@@ -91,19 +95,19 @@ so these continue to work unchanged:
 - Run `python -m compileall scrubexif` and check for import cycles by importing
   `scrubexif.scrub`.
 
-## Phase 2 (deferred, not in this change)
+## Phase 2 (complete)
 
-Remove the mutable globals, roughly in this order of difficulty:
+Removed the mutable module globals:
 
-1. `_warned_state_disabled` and `STATE_FILE` — move state persistence behind a
-   small `StateStore`/explicit-path API and update the tests that monkeypatch
-   `scrub.STATE_FILE`. ✅ Done: `scrubexif/state.py` hosts `StateStore`,
-   `resolve_state_path`, `prune_state`, and `mark_seen`; `scrub.py` no longer
-   defines `STATE_FILE` or `_warned_state_disabled`.
-2. `PHOTOS_ROOT`, `INPUT_DIR`, `OUTPUT_DIR`, `PROCESSED_DIR`, `ERRORS_DIR` —
-   thread a runtime paths/context object through the mode functions instead of
-   reading module globals.
-3. `SHOW_CONTAINER_PATHS` — pass as a flag/context field.
+1. ✅ `_warned_state_disabled` and `STATE_FILE` — `scrubexif/state.py` hosts
+   `StateStore`, `resolve_state_path`, `prune_state`, and `mark_seen`;
+   `scrub.py` no longer defines `STATE_FILE` or `_warned_state_disabled`.
+2. ✅ `PHOTOS_ROOT`, `INPUT_DIR`, `OUTPUT_DIR`, `PROCESSED_DIR`, `ERRORS_DIR` —
+   replaced by an immutable `ScrubContext` threaded through the mode functions,
+   discovery, preview, and display helpers.
+3. ✅ `SHOW_CONTAINER_PATHS` — now `ScrubContext.show_container_paths`.
 
-Each phase-2 step is behavior-preserving but requires updating the tests that
-currently monkeypatch those module attributes.
+The photos root is configurable at runtime via the `SCRUBEXIF_PHOTOS_ROOT`
+environment variable (default `/photos`), which `default_context()` reads.
+Tests now build a `ScrubContext` or set that environment variable instead of
+monkeypatching module attributes.

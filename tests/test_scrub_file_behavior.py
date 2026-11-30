@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scrubexif import scrub
+from scrubexif.context import ScrubContext
 from scrubexif.jpeg_audit import CANONICAL_JFIF_SEGMENT
 from scrubexif.outcomes import (
     DuplicateDisposition,
@@ -24,6 +25,24 @@ SAFE_JPEG_BYTES = (
     + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
     + b"\x11\xff\xd9"
 )
+
+
+def _context(
+    tmp_path: Path,
+    *,
+    processed: Path | None = None,
+    output: Path | None = None,
+    input_dir: Path | None = None,
+    errors: Path | None = None,
+) -> ScrubContext:
+    """Build a context rooted at tmp_path with the given pipeline directories."""
+    return ScrubContext(
+        photos_root=tmp_path,
+        input_dir=input_dir or tmp_path / "input",
+        output_dir=output or tmp_path / "output",
+        processed_dir=processed or tmp_path / "processed",
+        errors_dir=errors or tmp_path / "errors",
+    )
 SAMPLE_IMAGE = Path(__file__).parent / "assets" / "sample_with_exif.jpg"
 
 
@@ -333,7 +352,12 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
     input_file.write_bytes(SAFE_JPEG_BYTES)
     output_file.write_bytes(SAFE_JPEG_BYTES)
     input_directory.chmod(0o555)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
+    ctx = _context(
+        tmp_path,
+        processed=processed_directory,
+        output=output_directory,
+        input_dir=input_directory,
+    )
 
     def fake_pipeline(
         source_path: Path,
@@ -351,6 +375,7 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
             input_file,
             output_path=output_directory,
             on_duplicate="delete",
+            ctx=ctx,
         )
     finally:
         input_directory.chmod(0o755)
@@ -360,7 +385,7 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
     assert input_file.read_bytes() == SAFE_JPEG_BYTES
     assert output_file.read_bytes() == SAFE_JPEG_BYTES
     summary = scrub.ScrubSummary()
-    scrub._finalize_auto_result(input_file, result, summary, False, {})
+    scrub._finalize_auto_result(input_file, result, summary, False, {}, ctx=ctx)
     assert list(processed_directory.iterdir()) == []
     assert summary.errors == 1
     assert summary.report.failed == 1
@@ -556,7 +581,7 @@ def test_auto_conflict_does_not_move_or_delete_intake_source(
     source.write_bytes(b"original-source")
     processed = tmp_path / "processed"
     processed.mkdir()
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed)
+    ctx = _context(tmp_path, processed=processed)
     summary = scrub.ScrubSummary()
     state: dict[str, dict[str, float | int]] = {}
     result = scrub.ScrubResult(
@@ -567,7 +592,7 @@ def test_auto_conflict_does_not_move_or_delete_intake_source(
         error_message="destination appeared",
     )
 
-    scrub._finalize_auto_result(source, result, summary, False, state)
+    scrub._finalize_auto_result(source, result, summary, False, state, ctx=ctx)
 
     assert summary.errors == 1
     assert source.read_bytes() == b"original-source"
@@ -587,7 +612,12 @@ def test_auto_finalization_publication_cleanup_failure_preserves_published_fact(
     source = input_directory / "photo.jpg"
     source.write_bytes(b"original")
     output.write_bytes(b"scrubbed")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
+    ctx = _context(
+        tmp_path,
+        processed=processed_directory,
+        output=output.parent,
+        input_dir=input_directory,
+    )
     summary = scrub.ScrubSummary()
     state: dict[str, dict[str, float | int]] = {}
 
@@ -603,6 +633,7 @@ def test_auto_finalization_publication_cleanup_failure_preserves_published_fact(
         summary,
         False,
         state,
+        ctx=ctx,
     )
 
     summary.report.validate()
@@ -663,11 +694,21 @@ def test_existing_unsafe_output_leaves_incoming_source_in_input(
     existing_output = output_directory / source.name
     existing_output.write_bytes(b"unscrubbed-or-corrupt")
     original_source = source.read_bytes()
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
+    ctx = _context(
+        tmp_path,
+        processed=processed_directory,
+        output=output_directory,
+        input_dir=input_directory,
+    )
 
-    result = scrub.scrub_file(source, output_path=output_directory, on_duplicate="move")
+    result = scrub.scrub_file(
+        source,
+        output_path=output_directory,
+        on_duplicate="move",
+        ctx=ctx,
+    )
     summary = scrub.ScrubSummary()
-    scrub._finalize_auto_result(source, result, summary, False, {})
+    scrub._finalize_auto_result(source, result, summary, False, {}, ctx=ctx)
 
     assert result.kind is OutcomeKind.FAILED
     assert result.reason_code == "existing_output_unsafe"
@@ -698,12 +739,18 @@ def test_same_filename_different_content_moves_source_and_reports_collision(
     create_fake_jpeg(incoming, "blue")
     incoming_bytes = incoming.read_bytes()
     existing_bytes = (output_directory / incoming.name).read_bytes()
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_directory)
+    ctx = _context(
+        tmp_path,
+        output=output_directory,
+        input_dir=input_directory,
+        errors=errors_directory,
+    )
 
     result = scrub.scrub_file(
         incoming,
         output_path=output_directory,
         on_duplicate="move",
+        ctx=ctx,
     )
     summary = scrub.ScrubSummary()
     summary.update(result)
@@ -742,12 +789,18 @@ def test_verified_duplicate_moves_to_errors_without_error(
     incoming = input_directory / "photo.jpg"
     incoming.write_bytes(seed.read_bytes())
     incoming_bytes = incoming.read_bytes()
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_directory)
+    ctx = _context(
+        tmp_path,
+        output=output_directory,
+        input_dir=input_directory,
+        errors=errors_directory,
+    )
 
     result = scrub.scrub_file(
         incoming,
         output_path=output_directory,
         on_duplicate="move",
+        ctx=ctx,
     )
     summary = scrub.ScrubSummary()
     summary.update(result)

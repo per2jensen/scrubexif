@@ -7,8 +7,27 @@ from pathlib import Path
 import pytest
 
 from scrubexif import scrub
+from scrubexif.context import ScrubContext
 from scrubexif.outcomes import OutcomeKind
 from tests.conftest import create_fake_jpeg
+
+
+def _context(
+    tmp_path: Path,
+    *,
+    processed: Path | None = None,
+    output: Path | None = None,
+    input_dir: Path | None = None,
+    errors: Path | None = None,
+) -> ScrubContext:
+    """Build a context rooted at tmp_path with the given pipeline directories."""
+    return ScrubContext(
+        photos_root=tmp_path,
+        input_dir=input_dir or tmp_path / "input",
+        output_dir=output or tmp_path / "output",
+        processed_dir=processed or tmp_path / "processed",
+        errors_dir=errors or tmp_path / "errors",
+    )
 
 
 def test_archive_no_clobber_uses_original_name_when_available(tmp_path: Path) -> None:
@@ -187,7 +206,7 @@ def test_auto_finalization_keeps_repeated_original_names_without_overwrite(
     processed_directory = tmp_path / "processed"
     input_directory.mkdir()
     processed_directory.mkdir()
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
+    ctx = _context(tmp_path, processed=processed_directory, input_dir=input_directory)
     source = input_directory / "photo.jpg"
     first_summary = scrub.ScrubSummary()
     second_summary = scrub.ScrubSummary()
@@ -200,7 +219,9 @@ def test_auto_finalization_keeps_repeated_original_names_without_overwrite(
         kind=OutcomeKind.SCRUBBED,
         reason_code="output_published",
     )
-    scrub._finalize_auto_result(source, first_result, first_summary, False, state)
+    scrub._finalize_auto_result(
+        source, first_result, first_summary, False, state, ctx=ctx
+    )
 
     source.write_bytes(b"second-original")
     second_result = scrub.ScrubResult(
@@ -215,6 +236,7 @@ def test_auto_finalization_keeps_repeated_original_names_without_overwrite(
         second_summary,
         False,
         state,
+        ctx=ctx,
     )
 
     archived_contents = {path.read_bytes() for path in processed_directory.iterdir()}
@@ -293,12 +315,18 @@ def test_duplicate_move_preserves_occupied_errors_name(tmp_path: Path, monkeypat
     source.write_bytes(seed.read_bytes())
     occupied = errors_directory / source.name
     occupied.write_bytes(b"older-duplicate")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_directory)
+    ctx = _context(
+        tmp_path,
+        output=output_directory,
+        input_dir=input_directory,
+        errors=errors_directory,
+    )
 
     result = scrub.scrub_file(
         source,
         output_path=output_directory,
         on_duplicate="move",
+        ctx=ctx,
     )
 
     archived = [path for path in errors_directory.iterdir() if path != occupied]

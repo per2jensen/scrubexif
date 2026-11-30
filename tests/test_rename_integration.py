@@ -189,11 +189,7 @@ def _setup_auto_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path, Path]:
     processed_dir = tmp_path / "processed"
     for d in (input_dir, output_dir, processed_dir):
         d.mkdir(parents=True)
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", tmp_path / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     return input_dir, output_dir, processed_dir
 
 
@@ -227,7 +223,7 @@ def test_clean_inline_paranoia_implies_r8_rename(tmp_path: Path, monkeypatch) ->
     src = tmp_path / "photo.jpg"
     shutil.copy(FIXTURE_WITH_EXIF, src)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     rc = main(["--clean-inline", "--paranoia"])
 
@@ -330,7 +326,7 @@ def test_clean_inline_cli_rename_renames_in_place(tmp_path: Path, monkeypatch) -
     src = tmp_path / "photo.jpg"
     shutil.copy(FIXTURE_WITH_EXIF, src)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     rc = main(["--clean-inline", "--rename", "%r8", str(src)])
 
@@ -354,7 +350,7 @@ def test_clean_inline_cli_rename_multi_file(tmp_path: Path, monkeypatch) -> None
         shutil.copy(FIXTURE_WITH_EXIF, f)
         files.append(f)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     rc = main(["--clean-inline", "--rename", "850_%r6", str(tmp_path)])
 
@@ -382,7 +378,7 @@ def test_clean_inline_cli_random_collision_rerolls_without_overwrite(
     occupied.write_bytes(b"do-not-overwrite")
     generated = iter(("taken", "fresh"))
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     # Random collisions cannot be triggered deterministically through real entropy.
     monkeypatch.setattr(
         "scrubexif.rename_planner.resolve_rename",
@@ -416,7 +412,7 @@ def test_clean_inline_cli_unresolved_collision_aborts_before_scrub(
     occupied = tmp_path / "taken.jpg"
     occupied.write_bytes(b"do-not-overwrite")
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     # Random collisions cannot be triggered deterministically through real entropy.
     monkeypatch.setattr(
         "scrubexif.rename_planner.resolve_rename",
@@ -450,7 +446,7 @@ def test_clean_inline_cli_batch_collision_aborts_before_any_scrub(
         shutil.copy(FIXTURE_WITH_EXIF, source)
     original_bytes = {source: source.read_bytes() for source in sources}
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     exit_code = main(
         ["--clean-inline", "--rename", "fixed", *map(str, sources)]
@@ -474,7 +470,7 @@ def test_clean_inline_cli_rename_preview_processes_all_and_shows_plan(
     for source in sources:
         shutil.copy(FIXTURE_WITH_EXIF, source)
     source_bytes = {source: source.read_bytes() for source in sources}
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     rc = main(
         [
@@ -552,7 +548,7 @@ def test_clean_inline_publication_race_reuses_scrubbed_temp_and_continues(
     published_temp_paths: list[Path] = []
     real_publish = scrub._publish_no_clobber
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     # Random collisions cannot be triggered deterministically through real entropy.
     monkeypatch.setattr(
         "scrubexif.rename_planner.resolve_rename",
@@ -643,7 +639,7 @@ def test_clean_inline_no_rename_preserves_filename(tmp_path: Path, monkeypatch) 
     src = tmp_path / "photo.jpg"
     shutil.copy(FIXTURE_WITH_EXIF, src)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", tmp_path)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
 
     rc = main(["--clean-inline", str(src)])
 
@@ -660,11 +656,7 @@ def test_default_safe_mode_no_rename_preserves_filename(tmp_path: Path, monkeypa
     photos_root.mkdir()
     output_dir = photos_root / "output"
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", photos_root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", photos_root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", photos_root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", photos_root / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
 
     src = photos_root / "photo.jpg"
     shutil.copy(FIXTURE_WITH_EXIF, src)
@@ -684,16 +676,12 @@ def test_default_safe_mode_no_rename_preserves_filename(tmp_path: Path, monkeypa
 
 @pytest.mark.integration
 def test_default_safe_mode_cli_rename_r8(tmp_path: Path, monkeypatch) -> None:
-    """Default safe mode writes renamed copies to OUTPUT_DIR, originals untouched."""
+    """Default safe mode writes renamed copies to the output directory, originals untouched."""
     photos_root = tmp_path / "photos"
     photos_root.mkdir()
     output_dir = photos_root / "output"
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", photos_root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", photos_root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", photos_root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", photos_root / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
 
     src = photos_root / "photo.jpg"
     shutil.copy(FIXTURE_WITH_EXIF, src)

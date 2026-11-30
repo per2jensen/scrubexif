@@ -16,10 +16,10 @@ Covers:
   - Full pipeline: mountinfo → _resolve_mount_source → _format_path_with_host
       - bind mount present → physical host path shown
       - no bind mount → falls back to container path
-  - Path under PHOTOS_ROOT: resolved via parent mount
-  - Path outside PHOTOS_ROOT: resolved via its own mount (e.g. -o /scrubbed bind-mount)
-  - Path outside PHOTOS_ROOT with no mount entry: falls back to container path
-  - SHOW_CONTAINER_PATHS=True variants
+  - Path under the photos root: resolved via parent mount
+  - Path outside the photos root: resolved via its own mount (e.g. -o /scrubbed bind-mount)
+  - Path outside the photos root with no mount entry: falls back to container path
+  - container-paths-shown variants
   - Integration: Output directory banner shows physical host path
 """
 
@@ -28,105 +28,132 @@ from pathlib import Path
 import pytest
 
 from scrubexif import scrub
+from scrubexif.context import ScrubContext
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _mount_resolver(photos_host: str, external_mounts: dict[str, str]):
-    """
-    Return a mock for _resolve_mount_source that maps:
-      - PHOTOS_ROOT  → photos_host
-      - any path in external_mounts → the corresponding host path
-    """
+def _mount_resolver(photos_root: Path, photos_host: str, external_mounts: dict[str, str]):
+    """Return a mock _resolve_mount_source mapping the photos root and extras."""
     def _resolve(path: Path) -> str | None:
-        if path == scrub.PHOTOS_ROOT:
+        if path == photos_root:
             return photos_host
         return external_mounts.get(str(path))
     return _resolve
 
 
 # ---------------------------------------------------------------------------
-# Paths under PHOTOS_ROOT (existing behaviour, must not regress)
+# Paths under the photos root (existing behaviour, must not regress)
 # ---------------------------------------------------------------------------
 
 def test_format_paths_default_host_only(monkeypatch):
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: "/host/root")
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
 
     target = Path("/photos/input/file.jpg")
 
-    assert scrub._format_path_with_host(target) == "/host/root/input/file.jpg"
-    assert scrub._format_relative_path_with_host(target) == "/host/root/input/file.jpg"
+    assert scrub._format_path_with_host(target, ctx=ctx) == "/host/root/input/file.jpg"
+    assert scrub._format_relative_path_with_host(target, ctx=ctx) == "/host/root/input/file.jpg"
 
 
 def test_format_paths_show_container_and_host(monkeypatch):
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=True,
+    )
     monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: "/host/root")
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", True)
 
     target = Path("/photos/input/file.jpg")
 
     assert (
-        scrub._format_path_with_host(target)
+        scrub._format_path_with_host(target, ctx=ctx)
         == "/photos/input/file.jpg (host: /host/root/input/file.jpg)"
     )
     assert (
-        scrub._format_relative_path_with_host(target)
+        scrub._format_relative_path_with_host(target, ctx=ctx)
         == "input/file.jpg (host: /host/root/input/file.jpg)"
     )
 
 
 # ---------------------------------------------------------------------------
-# Path outside PHOTOS_ROOT — own bind-mount resolved to host path
+# Path outside the photos root — own bind-mount resolved to host path
 # Simulates: -v "$PWD:/photos" -v "/tmp/scrub-test:/scrubbed" -o /scrubbed
 # ---------------------------------------------------------------------------
 
 def test_format_path_outside_photos_root_resolves_own_mount(monkeypatch):
     """-o /scrubbed with a separate bind-mount must show the host path /tmp/scrub-test."""
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(
         scrub, "_resolve_mount_source",
-        _mount_resolver("/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
+        _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
     )
 
     target = Path("/scrubbed")
 
-    assert scrub._format_path_with_host(target) == "/tmp/scrub-test"
-    assert scrub._format_relative_path_with_host(target) == "/tmp/scrub-test"
+    assert scrub._format_path_with_host(target, ctx=ctx) == "/tmp/scrub-test"
+    assert scrub._format_relative_path_with_host(target, ctx=ctx) == "/tmp/scrub-test"
 
 
 def test_format_path_outside_photos_root_show_container_and_host(monkeypatch):
-    """With SHOW_CONTAINER_PATHS=True the container path and host path are both shown."""
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", True)
+    """With container paths shown, both the container and host paths are displayed."""
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=True,
+    )
     monkeypatch.setattr(
         scrub, "_resolve_mount_source",
-        _mount_resolver("/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
+        _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
     )
 
     target = Path("/scrubbed")
 
-    assert scrub._format_path_with_host(target) == "/scrubbed (host: /tmp/scrub-test)"
-    assert scrub._format_relative_path_with_host(target) == "/scrubbed (host: /tmp/scrub-test)"
+    assert scrub._format_path_with_host(target, ctx=ctx) == "/scrubbed (host: /tmp/scrub-test)"
+    assert scrub._format_relative_path_with_host(target, ctx=ctx) == "/scrubbed (host: /tmp/scrub-test)"
 
 
 def test_format_path_outside_photos_root_no_mount_falls_back(monkeypatch):
     """If no mount entry exists for the path, fall back to the container path."""
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(
         scrub, "_resolve_mount_source",
-        _mount_resolver("/pj/tmp/scrub", {}),
+        _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {}),
     )
 
     target = Path("/scrubbed")
 
-    assert scrub._format_path_with_host(target) == "/scrubbed"
-    assert scrub._format_relative_path_with_host(target) == "/scrubbed"
+    assert scrub._format_path_with_host(target, ctx=ctx) == "/scrubbed"
+    assert scrub._format_relative_path_with_host(target, ctx=ctx) == "/scrubbed"
 
 
 # ---------------------------------------------------------------------------
@@ -137,25 +164,28 @@ def test_format_path_outside_photos_root_no_mount_falls_back(monkeypatch):
 def test_simple_scrub_output_banner_shows_host_path(tmp_path, monkeypatch, capsys):
     """
     '📁 Output directory:' must display the physical host path when the output
-    directory is bound from outside PHOTOS_ROOT (e.g. -v /tmp/scrub-test:/scrubbed).
+    directory is bound from outside the photos root (e.g. -v /tmp/scrub-test:/scrubbed).
     """
     photos_root = tmp_path / "photos"
     photos_root.mkdir()
     output_dir = tmp_path / "scrub-test"
     output_dir.mkdir()
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", photos_root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", photos_root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", photos_root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", photos_root / "errors")
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=photos_root,
+        input_dir=photos_root / "input",
+        output_dir=output_dir,
+        processed_dir=photos_root / "processed",
+        errors_dir=photos_root / "errors",
+        show_container_paths=False,
+    )
 
-    # Simulate: PHOTOS_ROOT → /pj/tmp/scrub, OUTPUT_DIR → /tmp/scrub-test
+    # Simulate: photos root → /pj/tmp/scrub, output directory → /tmp/scrub-test
     container_output = Path("/scrubbed")
     monkeypatch.setattr(
         scrub, "_resolve_mount_source",
         _mount_resolver(
+            photos_root,
             str(photos_root),
             {str(output_dir): str(tmp_path / "scrub-test")},
         ),
@@ -165,7 +195,7 @@ def test_simple_scrub_output_banner_shows_host_path(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(scrub, "find_jpegs_in_dir", lambda *_a, **_kw: [])
 
     summary = scrub.ScrubSummary()
-    scrub.simple_scrub(summary=summary, output_explicit=True)
+    scrub.simple_scrub(ctx=ctx, summary=summary, output_explicit=True)
 
     out = capsys.readouterr().out
     assert f"Output directory: {tmp_path}/scrub-test" in out, (
@@ -255,15 +285,21 @@ def test_full_pipeline_bind_mount_shows_host_path(monkeypatch):
     Bind-mount present in mountinfo → _format_path_with_host returns the
     physical host path, not the container path.
     """
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(
         scrub,
         "_resolve_mount_source",
-        _mount_resolver("/srv/photos", {}),
+        _mount_resolver(Path("/photos"), "/srv/photos", {}),
     )
 
-    result = scrub._format_path_with_host(Path("/photos/input/file.jpg"))
+    result = scrub._format_path_with_host(Path("/photos/input/file.jpg"), ctx=ctx)
     assert result == "/srv/photos/input/file.jpg"
 
 
@@ -272,26 +308,38 @@ def test_full_pipeline_no_mount_falls_back_to_container_path(monkeypatch):
     No bind-mount entry in mountinfo → _format_path_with_host falls back to
     the container path rather than crashing or returning garbage.
     """
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
 
-    result = scrub._format_path_with_host(Path("/photos/input/file.jpg"))
+    result = scrub._format_path_with_host(Path("/photos/input/file.jpg"), ctx=ctx)
     assert result == "/photos/input/file.jpg"
 
 
 # ---------------------------------------------------------------------------
-# Subdirectory bind-mounts — PHOTOS_ROOT not mounted, each subdir is
+# Subdirectory bind-mounts — photos root not mounted, each subdir is
 # Simulates: -v /srv/input:/photos/input  -v /srv/output:/photos/output  etc.
 # ---------------------------------------------------------------------------
 
 def test_format_path_subdir_bind_mount_shows_host_path(monkeypatch):
     """
-    PHOTOS_ROOT has no mount entry but each subdir is bind-mounted individually.
+    The photos root has no mount entry but each subdir is bind-mounted individually.
     _format_path_with_host must return the physical host path for each subdir.
     """
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(
         scrub,
         "_resolve_mount_source",
@@ -302,27 +350,39 @@ def test_format_path_subdir_bind_mount_shows_host_path(monkeypatch):
         }.get(str(p)),
     )
 
-    assert scrub._format_path_with_host(Path("/photos/input")) == "/srv/photosync/input/job1"
-    assert scrub._format_path_with_host(Path("/photos/output")) == "/mnt/vol/output"
-    assert scrub._format_path_with_host(Path("/photos/processed")) == "/mnt/vol/processed"
+    assert scrub._format_path_with_host(Path("/photos/input"), ctx=ctx) == "/srv/photosync/input/job1"
+    assert scrub._format_path_with_host(Path("/photos/output"), ctx=ctx) == "/mnt/vol/output"
+    assert scrub._format_path_with_host(Path("/photos/processed"), ctx=ctx) == "/mnt/vol/processed"
 
 
 def test_format_path_subdir_bind_mount_no_root_mount_falls_back(monkeypatch):
     """
-    Neither PHOTOS_ROOT nor the specific subdir has a mount entry → container path returned.
+    Neither the photos root nor the specific subdir has a mount entry → container path returned.
     """
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=False,
+    )
     monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
 
-    assert scrub._format_path_with_host(Path("/photos/input")) == "/photos/input"
-    assert scrub._format_path_with_host(Path("/photos/output")) == "/photos/output"
+    assert scrub._format_path_with_host(Path("/photos/input"), ctx=ctx) == "/photos/input"
+    assert scrub._format_path_with_host(Path("/photos/output"), ctx=ctx) == "/photos/output"
 
 
 def test_format_path_subdir_bind_mount_show_container_paths(monkeypatch):
-    """With SHOW_CONTAINER_PATHS=True both container and host paths are shown."""
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", True)
+    """With container paths shown, both the container and host paths are displayed."""
+    ctx = ScrubContext(
+        photos_root=Path("/photos"),
+        input_dir=Path("/photos") / "input",
+        output_dir=Path("/photos") / "output",
+        processed_dir=Path("/photos") / "processed",
+        errors_dir=Path("/photos") / "errors",
+        show_container_paths=True,
+    )
     monkeypatch.setattr(
         scrub,
         "_resolve_mount_source",
@@ -334,7 +394,7 @@ def test_format_path_subdir_bind_mount_show_container_paths(monkeypatch):
     )
 
     assert (
-        scrub._format_path_with_host(Path("/photos/input"))
+        scrub._format_path_with_host(Path("/photos/input"), ctx=ctx)
         == "/photos/input (host: /srv/photosync/input/job1)"
     )
 
@@ -386,10 +446,10 @@ def test_format_path_with_host_real_subdir_mount_positive(monkeypatch, tmp_path)
     Physical test: no mocking of _resolve_mount_source or /proc/self/mountinfo.
 
     Mirrors the production Docker scenario where each container subdir is
-    bind-mounted individually and PHOTOS_ROOT itself has no mount entry.
+    bind-mounted individually and the photos root itself has no mount entry.
 
-    PHOTOS_ROOT is set to an unmounted tmp directory so that
-    _resolve_mount_source(PHOTOS_ROOT) returns None.  The target is a real
+    The photos root is set to an unmounted tmp directory so that
+    _resolve_mount_source(<photos root>) returns None. The target is a real
     mount point found in /proc/self/mountinfo.  The new fallback branch must
     fire and return the mount's source path rather than the raw container path.
     """
@@ -399,10 +459,16 @@ def test_format_path_with_host_real_subdir_mount_positive(monkeypatch, tmp_path)
 
     fake_root = tmp_path / "photos"
     fake_root.mkdir()
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", fake_root)
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=fake_root,
+        input_dir=fake_root / "input",
+        output_dir=fake_root / "output",
+        processed_dir=fake_root / "processed",
+        errors_dir=fake_root / "errors",
+        show_container_paths=False,
+    )
 
-    result = scrub._format_path_with_host(real_mount)
+    result = scrub._format_path_with_host(real_mount, ctx=ctx)
     print(f"\n  mount point : {real_mount}")
     print(f"  resolved to : {result}")
 
@@ -420,7 +486,7 @@ def test_format_path_with_host_real_unmounted_dirs_fall_back(monkeypatch, tmp_pa
     """
     Physical test: no mocking of _resolve_mount_source or /proc/self/mountinfo.
 
-    Both PHOTOS_ROOT and the target are fresh tmp directories that are never
+    Both the photos root and the target are fresh tmp directories that are never
     mount points.  The function must fall back to returning the container path.
     """
     fake_root = tmp_path / "photos"
@@ -428,10 +494,16 @@ def test_format_path_with_host_real_unmounted_dirs_fall_back(monkeypatch, tmp_pa
     target = fake_root / "input"
     target.mkdir()
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", fake_root)
-    monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    ctx = ScrubContext(
+        photos_root=fake_root,
+        input_dir=fake_root / "input",
+        output_dir=fake_root / "output",
+        processed_dir=fake_root / "processed",
+        errors_dir=fake_root / "errors",
+        show_container_paths=False,
+    )
 
-    result = scrub._format_path_with_host(target)
+    result = scrub._format_path_with_host(target, ctx=ctx)
     print(f"\n  target (unmounted) : {target}")
     print(f"  resolved to        : {result}")
 

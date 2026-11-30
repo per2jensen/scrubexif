@@ -73,13 +73,9 @@ def test_simple_mode_scrubs_all_jpeg_variants_and_preserves_originals(tmp_path, 
     errors_dir = photos_root / "errors"
 
     # Point scrubexif.scrub globals at our temp tree
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", photos_root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
 
-    # Create four *valid* JPEGs with different extensions directly under PHOTOS_ROOT
+    # Create four *valid* JPEGs with different extensions directly under the photos root
     exts = ["jpg", "jpeg", "JPG", "JPEG"]
     originals: dict[Path, bytes] = {}
 
@@ -128,11 +124,7 @@ def test_simple_mode_removes_gps_metadata_in_output(tmp_path, monkeypatch):
     processed_dir = photos_root / "processed"
     errors_dir = photos_root / "errors"
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", photos_root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
 
     original = photos_root / "gps.jpg"
     _write_small_jpeg(original)

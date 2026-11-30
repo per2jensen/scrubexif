@@ -2375,7 +2375,7 @@ def simple_scrub(
         rename_counter: Per-invocation sequential rename state.
         rename_plan_limits: Resource limits for disk-backed rename planning.
         explicit_files: When set, process only these resolved paths instead of
-            scanning PHOTOS_ROOT. Internal pipeline directories remain excluded.
+            scanning the photos root. Internal pipeline directories remain excluded.
         preview: Whether admitted JPEGs are scrubbed only in temporary storage.
 
     Returns:

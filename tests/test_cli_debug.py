@@ -22,11 +22,7 @@ def test_debug_flag_enables_verbose_logging(tmp_path, monkeypatch, capsys):
 
     state_file = root / ".state.json"
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
     monkeypatch.setenv("SCRUBEXIF_STATE", str(state_file))
 
     argv = ["scrub", "--from-input", "--dry-run", "--debug"]
@@ -58,11 +54,7 @@ def test_debug_overrides_log_level(tmp_path, monkeypatch, capsys):
 
     state_file = root / ".state.json"
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
     monkeypatch.setenv("SCRUBEXIF_STATE", str(state_file))
 
     argv = ["scrub", "--from-input", "--dry-run", "--debug", "--log-level", "warn"]

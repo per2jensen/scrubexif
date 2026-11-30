@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scrubexif import scrub
+from scrubexif.context import ScrubContext
 from scrubexif.outcomes import OutcomeKind
 from scrubexif.scrub import ScrubResult
 
@@ -99,10 +100,16 @@ def test_resolve_cli_path_rejects_symlink(tmp_path, monkeypatch):
     link = root / "link.jpg"
     link.symlink_to(real)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=root / "input",
+        output_dir=root / "output",
+        processed_dir=root / "processed",
+        errors_dir=root / "errors",
+    )
 
     with pytest.raises(SystemExit):
-        scrub.resolve_cli_path(Path("link.jpg"))
+        scrub.resolve_cli_path(Path("link.jpg"), ctx=ctx)
 
 
 def test_scrub_file_rejects_symlink_destination(tmp_path: Path) -> None:
@@ -124,10 +131,16 @@ def test_scrub_file_rejects_symlink_destination(tmp_path: Path) -> None:
 def test_output_option_rejects_system_dir_creation(tmp_path, monkeypatch):
     root = tmp_path / "photos"
     root.mkdir()
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=root / "input",
+        output_dir=root / "output",
+        processed_dir=root / "processed",
+        errors_dir=root / "errors",
+    )
 
     with pytest.raises(SystemExit):
-        scrub.resolve_output_dir(Path("/usr/local/scrubbed"))
+        scrub.resolve_output_dir(Path("/usr/local/scrubbed"), ctx=ctx)
 
 
 def test_auto_scrub_delete_original_skips_move(tmp_path: Path, monkeypatch) -> None:
@@ -143,14 +156,16 @@ def test_auto_scrub_delete_original_skips_move(tmp_path: Path, monkeypatch) -> N
     file_path = input_dir / "one.jpg"
     shutil.copy(SAMPLE_IMAGE, file_path)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=input_dir,
+        output_dir=output_dir,
+        processed_dir=processed_dir,
+        errors_dir=errors_dir,
+    )
 
     summary = scrub.ScrubSummary()
-    scrub.auto_scrub(summary=summary, delete_original=True, stable_seconds=0)
+    scrub.auto_scrub(ctx=ctx, summary=summary, delete_original=True, stable_seconds=0)
 
     assert not file_path.exists()
     assert (output_dir / file_path.name).is_file()
@@ -175,11 +190,13 @@ def test_auto_scrub_preserves_occupied_symlink_and_archives_with_new_name(
     processed_target = processed_dir / file_path.name
     processed_target.symlink_to(file_path)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=input_dir,
+        output_dir=output_dir,
+        processed_dir=processed_dir,
+        errors_dir=errors_dir,
+    )
 
     def fake_scrub_file(
         path: Path,
@@ -199,7 +216,7 @@ def test_auto_scrub_preserves_occupied_symlink_and_archives_with_new_name(
     monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
 
     summary = scrub.ScrubSummary()
-    scrub.auto_scrub(summary=summary, delete_original=False, stable_seconds=0)
+    scrub.auto_scrub(ctx=ctx, summary=summary, delete_original=False, stable_seconds=0)
 
     archived = [path for path in processed_dir.iterdir() if not path.is_symlink()]
     assert processed_target.is_symlink(), "Occupied destination must not be replaced"
@@ -240,11 +257,13 @@ def test_auto_scrub_error_preserves_occupied_symlink_and_archives_with_new_name(
     processed_target = processed_dir / file_path.name
     processed_target.symlink_to(file_path)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=input_dir,
+        output_dir=output_dir,
+        processed_dir=processed_dir,
+        errors_dir=errors_dir,
+    )
 
     def fake_scrub_file(
         path: Path,
@@ -264,7 +283,7 @@ def test_auto_scrub_error_preserves_occupied_symlink_and_archives_with_new_name(
     monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
 
     summary = scrub.ScrubSummary()
-    scrub.auto_scrub(summary=summary, delete_original=False, stable_seconds=0)
+    scrub.auto_scrub(ctx=ctx, summary=summary, delete_original=False, stable_seconds=0)
 
     archived = [path for path in processed_dir.iterdir() if not path.is_symlink()]
     assert processed_target.is_symlink(), "Occupied destination must not be replaced"
@@ -293,11 +312,13 @@ def test_simple_scrub_skips_symlinks(
     root.mkdir()
     output_dir = root / "output"  # must not exist so simple_scrub can create it
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "INPUT_DIR", root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", root / "errors")
+    ctx = ScrubContext(
+        photos_root=root,
+        input_dir=root / "input",
+        output_dir=output_dir,
+        processed_dir=root / "processed",
+        errors_dir=root / "errors",
+    )
 
     real = root / "real.jpg"
     real.write_bytes(b"jpeg")
@@ -305,7 +326,7 @@ def test_simple_scrub_skips_symlinks(
     link.symlink_to(real)
 
     summary = scrub.ScrubSummary()
-    scrub.simple_scrub(summary=summary, recursive=False, dry_run=True)
+    scrub.simple_scrub(ctx=ctx, summary=summary, recursive=False, dry_run=True)
     output = capsys.readouterr().out
 
     assert summary.report.planned == 1

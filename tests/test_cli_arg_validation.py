@@ -41,11 +41,7 @@ def _setup_dirs(tmp_path: Path, monkeypatch) -> dict[str, Path]:
     for d in (input_dir, output_dir, processed_dir, errors_dir):
         d.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
-    monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
     monkeypatch.setenv("SCRUBEXIF_STATE", str(root / ".state.json"))
 
     return {"root": root, "input": input_dir, "output": output_dir,

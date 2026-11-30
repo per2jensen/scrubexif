@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from scrubexif import scrub
+from scrubexif.context import ScrubContext, default_context
 from scrubexif.jpeg_audit import CANONICAL_JFIF_SEGMENT
 
 
@@ -44,12 +45,8 @@ def _setup_simple_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
 
     output = root / "output"
 
-    # Point scrub globals at our temp tree
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", output)
-    monkeypatch.setattr(scrub, "INPUT_DIR", root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", root / "errors")
+    # Point the photos root at our temp tree via the environment.
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
 
     return root, output
 
@@ -177,14 +174,21 @@ def test_explicit_output_accepts_preexisting_directory(tmp_path: Path, monkeypat
 def test_simple_mode_allows_custom_output_dir(tmp_path: Path, monkeypatch) -> None:
     photos_root, _ = _setup_simple_env(tmp_path, monkeypatch)
 
-    custom_output = scrub.resolve_output_dir(Path("scrubbed"))
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", custom_output)
+    base_ctx = default_context()
+    custom_output = scrub.resolve_output_dir(Path("scrubbed"), ctx=base_ctx)
 
     # Create a JPEG in the photos root
     shutil.copy(SAMPLE_IMAGE, photos_root / "one.jpg")
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(
+        ctx=ScrubContext(
+            photos_root=base_ctx.photos_root,
+            input_dir=base_ctx.input_dir,
+            output_dir=custom_output,
+            processed_dir=base_ctx.processed_dir,
+            errors_dir=base_ctx.errors_dir,
+        ),
         summary=summary,
         recursive=False,
         dry_run=False,
@@ -245,11 +249,7 @@ def test_simple_scrub_on_duplicate_delete_ignored_originals_safe(tmp_path, monke
     }
     dirs["root"].mkdir()
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", dirs["root"])
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", dirs["output"])
-    monkeypatch.setattr(scrub, "INPUT_DIR", dirs["root"] / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", dirs["root"] / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", dirs["root"] / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(dirs["root"]))
 
     original_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 100
     photo = dirs["root"] / "photo.jpg"
@@ -276,7 +276,7 @@ def test_simple_scrub_on_duplicate_delete_ignored_originals_safe(tmp_path, monke
 def test_simple_scrub_explicit_files_processes_only_named_files(tmp_path, monkeypatch):
     """
     When explicit_files is provided, simple_scrub must process only those
-    files and ignore any other JPEGs present in PHOTOS_ROOT.
+    files and ignore any other JPEGs present in the photos root.
     """
     photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
     output_dir.mkdir(parents=True)
@@ -314,7 +314,6 @@ def test_simple_scrub_explicit_files_positional_args_without_clean_inline(tmp_pa
 
     photos_root, _ = _setup_simple_env(tmp_path, monkeypatch)
     custom_output = tmp_path / "out"
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", custom_output)
 
     photo = photos_root / "one.jpg"
     other = photos_root / "two.jpg"
@@ -326,8 +325,8 @@ def test_simple_scrub_explicit_files_positional_args_without_clean_inline(tmp_pa
 
     monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
     monkeypatch.setattr(sys, "argv", ["scrub", "-o", str(custom_output), str(photo)])
-    monkeypatch.setattr(scrub, "resolve_output_dir", lambda p: custom_output)
-    monkeypatch.setattr(scrub, "resolve_cli_path", lambda p: p)
+    monkeypatch.setattr(scrub, "resolve_output_dir", lambda p, ctx=None: custom_output)
+    monkeypatch.setattr(scrub, "resolve_cli_path", lambda p, ctx=None: p)
 
     rc = scrub.main()
 

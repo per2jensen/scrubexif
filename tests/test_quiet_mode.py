@@ -13,11 +13,7 @@ def test_quiet_suppresses_success_output(tmp_path, monkeypatch, capsys):
     root.mkdir()
     (root / "one.jpg").write_bytes(SAMPLE_BYTES)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", root / "output")
-    monkeypatch.setattr(scrub, "INPUT_DIR", root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", root / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
 
     exit_code = scrub.main(["--dry-run", "-q"])
 
@@ -32,11 +28,7 @@ def test_quiet_second_run_emits_errors_to_stderr(tmp_path, monkeypatch, capsys):
     root.mkdir()
     (root / "one.jpg").write_bytes(SAMPLE_BYTES)
 
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
-    monkeypatch.setattr(scrub, "OUTPUT_DIR", root / "output")
-    monkeypatch.setattr(scrub, "INPUT_DIR", root / "input")
-    monkeypatch.setattr(scrub, "PROCESSED_DIR", root / "processed")
-    monkeypatch.setattr(scrub, "ERRORS_DIR", root / "errors")
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
 
     exit_code = scrub.main(["--dry-run", "-q"])
     captured = capsys.readouterr()
@@ -62,7 +54,7 @@ def test_quiet_scrub_failure_returns_nonzero_and_replays_diagnostics(
     root.mkdir()
     corrupt = root / "corrupt.jpg"
     corrupt.write_bytes(b"not-a-jpeg")
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
 
     exit_code = scrub.main(["--clean-inline", "-q", str(corrupt)])
 
@@ -85,7 +77,7 @@ def test_preview_scrub_failure_returns_nonzero(
     root.mkdir()
     corrupt = root / "corrupt.jpg"
     corrupt.write_bytes(b"not-a-jpeg")
-    monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
+    monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(root))
 
     exit_code = scrub.main(["--clean-inline", "--preview", str(corrupt)])
 
