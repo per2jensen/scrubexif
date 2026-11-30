@@ -22,6 +22,8 @@ from .conftest import create_fake_jpeg  # helper provided by the suite
 
 IMAGE_TAG = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 
+pytestmark = pytest.mark.docker
+
 
 def _setup_summary_env(tmp_path: Path, count: int = 3):
     input_dir = tmp_path / "input"

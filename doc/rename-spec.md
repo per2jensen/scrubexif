@@ -53,9 +53,9 @@ identified before committing to a batch.
 
 | Token | Description |
 |-------|-------------|
-| `%r`  | Random hex string. Default length 8. Configure with `%r6`, `%r32`, etc. Maximum length: 32. |
+| `%r`  | Random hex string. Default length 8. Configure with `%r1`–`%r32`, such as `%r6`. Minimum length: 1. Maximum length: 32. |
 | `%u`  | RFC 4122 UUID v4 (e.g. `f47ac10b-58cc-4372-a567-0e02b2c3d479`). |
-| `%n`  | Sequential counter, scoped per invocation. Zero-padded to 4 digits by default. Configure with `%n6` for 6 digits. Maximum digits: 12. |
+| `%n`  | Sequential counter, scoped per invocation. Zero-padded to 4 digits by default. Configure with `%n1`–`%n12`, such as `%n6`. Minimum digits: 1. Maximum digits: 12. |
 | `%Y`  | 4-digit year sourced from EXIF DateTimeOriginal (e.g. `2026`). |
 | `%m`  | 2-digit month sourced from EXIF DateTimeOriginal (e.g. `04`). |
 | `%%`  | Literal percent sign. |
@@ -105,8 +105,8 @@ immediately.
 |------------|-------|
 | Prefix (literal chars before first token) | 16 chars |
 | Postfix (literal chars after last token) | 16 chars |
-| `%r` length | max 32 |
-| `%n` digits | max 12 |
+| `%r` length | min 1, max 32 |
+| `%n` digits | min 1, max 12 |
 | Total expanded filename (before extension) | 64 chars |
 
 **Prefix** is defined as the number of literal characters appearing before the
@@ -492,9 +492,11 @@ Docker. Use `pytest`. Mock `_read_datetime_original()` where needed.
 |-------|----------|
 | `%r8` | OK |
 | `%r` | OK (default length 8) |
+| `%r1` | OK (minimum random length) |
 | `%u` | OK |
 | `%n4` | OK |
 | `%n` | OK (default 4 digits) |
+| `%n1` | OK (minimum counter digits) |
 | `%Y%m_%r6` | OK |
 | `D80_%r6` | OK (prefix 4 chars) |
 | `%r6_backup` | OK (postfix 7 chars) |
@@ -529,6 +531,8 @@ Docker. Use `pytest`. Mock `_read_datetime_original()` where needed.
 | 17-char postfix + `%r` | Postfix too long |
 | `%r33` | `%r` length exceeds 32 |
 | `%n13` | `%n` digits exceed 12 |
+| `%r0` | `%r` length below 1 |
+| `%n0` | `%n` digits below 1 |
 | `%r32%u%Y%m` + 14-char prefix + 14-char postfix | Total > 64 chars |
 | empty string `""` | No tokens and no output — error |
 
@@ -541,10 +545,12 @@ real `input_path` and asserts properties of the result.
 |--------|-----------|
 | `%r8` | Result is 8 hex chars matching `[0-9a-f]{8}` |
 | `%r6` | Result is 6 hex chars |
+| `%r1` | Result is 1 hex char |
 | `%r` | Result is 8 hex chars (default) |
 | `%u` | Result matches UUID v4 regex |
 | `%n4` with counter `{'n': 0}` | Result is `0001`, counter becomes `{'n': 1}` |
 | `%n4` called 3 times | Results are `0001`, `0002`, `0003` |
+| `%n1` with counter `{'n': 0}` | Result is `1`, counter becomes `{'n': 1}` |
 | `%n` with counter `{'n': 99}` | Result is `0100` |
 | `D80_%r6` | Result starts with `D80_`, total length 10 |
 | `%Y%m_%r6` with mocked date `2026:04:07` | Result starts with `202604_` |

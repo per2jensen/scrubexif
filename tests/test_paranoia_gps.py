@@ -35,6 +35,8 @@ SAMPLE_FILES = [
 ]
 IMAGE_TAG = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 
+pytestmark = pytest.mark.docker
+
 
 def run_scrubexif(input_dir: Path, output_dir: Path, processed_dir: Path):
     """Run the container with given mounted directories."""

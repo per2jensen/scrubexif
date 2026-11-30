@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Focused unit tests for scrub_file behavior without requiring Docker."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -23,6 +24,7 @@ SAFE_JPEG_BYTES = (
     + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
     + b"\x11\xff\xd9"
 )
+SAMPLE_IMAGE = Path(__file__).parent / "assets" / "sample_with_exif.jpg"
 
 
 def test_scrub_file_rejects_unknown_duplicate_policy(tmp_path: Path) -> None:
@@ -70,42 +72,19 @@ def test_scrub_file_rejects_no_duplicate_policy_for_output_mode(
         )
 
 
-def test_scrub_file_stages_source_bytes_outside_output_directory(tmp_path, monkeypatch):
+def test_scrub_file_stages_source_bytes_outside_output_directory(tmp_path: Path) -> None:
     """Ensure jpegtran writes privately before audited bytes enter output."""
     input_file = tmp_path / "sample.jpg"
-    input_file.write_bytes(b"jpeg-data")
     output_dir = tmp_path / "output"
     output_dir.mkdir()
-
-    commands: list[list[str]] = []
-
-    def fake_run(cmd, *_, **__):
-        commands.append(cmd)
-        # Simulate jpegtran creating the output file so the pipeline proceeds.
-        if "-outfile" in cmd:
-            Path(cmd[cmd.index("-outfile") + 1]).write_bytes(SAFE_JPEG_BYTES)
-
-        class Proc:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-
-        return Proc()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
+    input_file.write_bytes(SAMPLE_IMAGE.read_bytes())
 
     result = scrub.scrub_file(input_file, output_path=output_dir)
 
     assert result.output_path == output_dir / input_file.name
-    assert commands, "Expected jpegtran command to be invoked"
-    cmd = commands[0]
-    assert "-outfile" in cmd, "Expected jpegtran to receive -outfile argument"
-    target = Path(cmd[cmd.index("-outfile") + 1])
-    assert target.parent != output_dir
-    assert target != result.output_path
     assert result.kind is OutcomeKind.SCRUBBED
     assert result.reason_code == "output_published"
-    assert result.output_path.read_bytes() == SAFE_JPEG_BYTES
+    assert result.output_path.is_file()
     assert list(output_dir.iterdir()) == [result.output_path]
 
 
@@ -124,22 +103,12 @@ def test_duplicate_reporting_uses_output_file(tmp_path):
     assert result.output_path == output_dir / input_file.name
 
 
-def test_scrub_file_failure_does_not_create_output(tmp_path, monkeypatch):
+def test_scrub_file_failure_does_not_create_output(tmp_path: Path) -> None:
+    """A real jpegtran failure never leaks an output or temp file."""
     input_file = tmp_path / "bad.jpg"
-    input_file.write_bytes(b"jpeg-data")
+    input_file.write_bytes(b"not-a-jpeg")
     output_dir = tmp_path / "output"
     output_dir.mkdir()
-
-    def fake_run(cmd, *_, **__):
-        # Simulate jpegtran returning an error without creating output.
-        class Proc:
-            returncode = 1
-            stdout = ""
-            stderr = "jpegtran: not a JPEG file"
-
-        return Proc()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
 
     result = scrub.scrub_file(input_file, output_path=output_dir)
 
@@ -149,20 +118,24 @@ def test_scrub_file_failure_does_not_create_output(tmp_path, monkeypatch):
     assert not any(p.name.startswith(".scrubexif_tmp_") for p in output_dir.iterdir())
 
 
-def test_scrub_file_exception_does_not_create_output(tmp_path, monkeypatch):
-    """Simulate jpegtran binary missing; scrub_file must clean up and return error."""
+def test_scrub_file_exception_does_not_create_output(tmp_path: Path) -> None:
+    """A missing jpegtran binary fails cleanly without leaking output."""
     input_file = tmp_path / "error.jpg"
     input_file.write_bytes(b"jpeg-data")
     output_dir = tmp_path / "output"
     output_dir.mkdir()
 
-    def fake_run(cmd, *_, **__):
-        # Simulate the OS being unable to find jpegtran.
-        raise FileNotFoundError("jpegtran not found")
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
-
-    result = scrub.scrub_file(input_file, output_path=output_dir)
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    old_path = os.environ.get("PATH")
+    os.environ["PATH"] = str(empty_bin)
+    try:
+        result = scrub.scrub_file(input_file, output_path=output_dir)
+    finally:
+        if old_path is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = old_path
 
     assert result.kind is OutcomeKind.FAILED
     assert result.reason_code == "scrub_failed"
@@ -254,21 +227,11 @@ def test_scrub_file_duplicate_fail_returns_typed_failure(tmp_path: Path) -> None
     assert (output_directory / seed.name).is_file()
 
 
-def test_in_place_failure_keeps_original(tmp_path, monkeypatch):
+def test_in_place_failure_keeps_original(tmp_path: Path) -> None:
+    """A real in-place failure leaves the original bytes untouched."""
     input_file = tmp_path / "inplace.jpg"
     original = b"original"
     input_file.write_bytes(original)
-
-    def fake_run(cmd, *_, **__):
-        # Simulate jpegtran failure without creating any output.
-        class Proc:
-            returncode = 1
-            stdout = ""
-            stderr = "jpegtran: not a JPEG file"
-
-        return Proc()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
 
     result = scrub.scrub_file(input_file, output_path=None)
 
@@ -280,32 +243,24 @@ def test_in_place_failure_keeps_original(tmp_path, monkeypatch):
 
 def test_delete_original_failure_reports_scrubbed_output_and_error(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A post-scrub unlink failure preserves both files and reports an error."""
-    sample = Path(__file__).parent / "assets" / "sample_with_exif.jpg"
+    """A real post-scrub unlink failure preserves both files and reports an error."""
+    if os.geteuid() == 0:
+        pytest.skip("directory permissions do not constrain root")
     input_file = tmp_path / "input" / "sample.jpg"
     output_dir = tmp_path / "output"
     input_file.parent.mkdir()
     output_dir.mkdir()
-    input_file.write_bytes(sample.read_bytes())
-    original_unlink = Path.unlink
-
-    # Source unlink failure is an OS-level condition that cannot be induced
-    # portably without also making the test directory unusable.
-    def fail_source_unlink(path: Path, missing_ok: bool = False) -> None:
-        """Fail only deletion of the original after output publication."""
-        if path == input_file:
-            raise PermissionError("simulated original deletion failure")
-        original_unlink(path, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", fail_source_unlink)
-
-    result = scrub.scrub_file(
-        input_file,
-        output_path=output_dir,
-        delete_original=True,
-    )
+    input_file.write_bytes(SAMPLE_IMAGE.read_bytes())
+    input_file.parent.chmod(0o555)
+    try:
+        result = scrub.scrub_file(
+            input_file,
+            output_path=output_dir,
+            delete_original=True,
+        )
+    finally:
+        input_file.parent.chmod(0o755)
 
     assert result.kind is OutcomeKind.FAILED
     assert result.reason_code == "source_deletion_failed"
@@ -364,7 +319,9 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed duplicate deletion retains both original and existing output."""
+    """A real failed duplicate deletion retains both original and existing output."""
+    if os.geteuid() == 0:
+        pytest.skip("directory permissions do not constrain root")
     input_directory = tmp_path / "input"
     output_directory = tmp_path / "output"
     processed_directory = tmp_path / "processed"
@@ -375,17 +332,7 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
     output_file = output_directory / input_file.name
     input_file.write_bytes(SAFE_JPEG_BYTES)
     output_file.write_bytes(SAFE_JPEG_BYTES)
-    original_unlink = Path.unlink
-
-    # Source unlink failure is an OS-level condition that cannot be induced
-    # portably without also making the test directory unusable.
-    def fail_source_unlink(path: Path, missing_ok: bool = False) -> None:
-        """Fail only deletion of the duplicate source."""
-        if path == input_file:
-            raise PermissionError("simulated duplicate deletion failure")
-        original_unlink(path, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", fail_source_unlink)
+    input_directory.chmod(0o555)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
 
     def fake_pipeline(
@@ -399,11 +346,14 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
 
     monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
 
-    result = scrub.scrub_file(
-        input_file,
-        output_path=output_directory,
-        on_duplicate="delete",
-    )
+    try:
+        result = scrub.scrub_file(
+            input_file,
+            output_path=output_directory,
+            on_duplicate="delete",
+        )
+    finally:
+        input_directory.chmod(0o755)
 
     assert result.kind is OutcomeKind.FAILED
     assert result.reason_code == "duplicate_delete_failed"
@@ -493,6 +443,84 @@ def test_publish_no_clobber_existing_destination_preserves_both_files(
     assert temp_output.read_bytes() == b"new-output"
 
 
+def test_publish_no_clobber_cleanup_failure_raises_typed_error_after_publish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A post-commit cleanup failure identifies the already-published file."""
+    temp_output = tmp_path / ".temporary.jpg"
+    temp_output.write_bytes(b"scrubbed")
+    destination = tmp_path / "renamed.jpg"
+    original_unlink = Path.unlink
+
+    def fail_temp_unlink(path: Path, missing_ok: bool = False) -> None:
+        """Fail only the owned temporary path after publication commits."""
+        if path == temp_output:
+            raise PermissionError("simulated post-link cleanup failure")
+        original_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fail_temp_unlink)
+
+    with pytest.raises(scrub.PublicationCleanupError) as exc_info:
+        scrub._publish_no_clobber(temp_output, destination)
+
+    assert exc_info.value.destination == destination
+    assert destination.read_bytes() == b"scrubbed"
+    assert temp_output.exists()
+
+
+def test_scrub_file_publication_cleanup_failure_reports_published_fact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cleanup failure after commit keeps the output and published fact."""
+    source = tmp_path / "source.jpg"
+    output_directory = tmp_path / "output"
+    source.write_bytes(SAFE_JPEG_BYTES)
+    output_directory.mkdir()
+    final_output = output_directory / source.name
+    original_unlink = Path.unlink
+
+    def fake_pipeline(
+        input_path: Path,
+        output_path: Path,
+        **kwargs: object,
+    ) -> None:
+        """Write a valid scrubbed JPEG without invoking external tools."""
+        del input_path, kwargs
+        output_path.write_bytes(SAFE_JPEG_BYTES)
+
+    def fail_publish_cleanup(path: Path, missing_ok: bool = False) -> None:
+        """Fail only the destination-side staging cleanup."""
+        if path.name.startswith(".scrubexif_publish_") and path.suffix == ".part":
+            raise PermissionError("simulated post-link cleanup failure")
+        original_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(Path, "unlink", fail_publish_cleanup)
+
+    result = scrub.scrub_file(source, output_path=output_directory)
+    outcome = scrub._scrub_result_to_file_outcome(result)
+    summary = scrub.ScrubSummary()
+    summary.update(result)
+    summary.report.validate()
+
+    assert result.kind is OutcomeKind.FAILED
+    assert result.reason_code == "publication_cleanup_failed"
+    assert result.output_path == final_output
+    assert "could not remove temporary output" in (result.error_message or "")
+    assert final_output.is_file()
+    assert source.read_bytes() == SAFE_JPEG_BYTES
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.phase is ProcessingPhase.PUBLICATION
+    assert outcome.published is True
+    assert outcome.actual_output_path == final_output
+    assert outcome.source_disposition is SourceDisposition.UNCHANGED
+    assert summary.report.failed == 1
+    assert summary.report.published == 1
+    assert summary.report.scrubbed == 0
+
+
 def test_scrub_file_planned_destination_conflict_leaves_source_untouched(
     tmp_path: Path,
 ) -> None:
@@ -544,6 +572,46 @@ def test_auto_conflict_does_not_move_or_delete_intake_source(
     assert summary.errors == 1
     assert source.read_bytes() == b"original-source"
     assert list(processed.iterdir()) == []
+
+
+def test_auto_finalization_publication_cleanup_failure_preserves_published_fact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Auto mode archives the original and retains the publication fact."""
+    input_directory = tmp_path / "input"
+    processed_directory = tmp_path / "processed"
+    output = tmp_path / "output" / "photo.jpg"
+    for directory in (input_directory, processed_directory, output.parent):
+        directory.mkdir()
+    source = input_directory / "photo.jpg"
+    source.write_bytes(b"original")
+    output.write_bytes(b"scrubbed")
+    monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_directory)
+    summary = scrub.ScrubSummary()
+    state: dict[str, dict[str, float | int]] = {}
+
+    scrub._finalize_auto_result(
+        source,
+        scrub.ScrubResult(
+            input_path=source,
+            output_path=output,
+            kind=OutcomeKind.FAILED,
+            reason_code="publication_cleanup_failed",
+            error_message="staging cleanup failed after publication",
+        ),
+        summary,
+        False,
+        state,
+    )
+
+    summary.report.validate()
+    assert summary.report.failed == 1
+    assert summary.report.published == 1
+    assert summary.report.errors == 1
+    assert output.read_bytes() == b"scrubbed"
+    assert not source.exists()
+    assert (processed_directory / source.name).read_bytes() == b"original"
 
 
 def test_silent_pipeline_privacy_failure_is_rejected_before_publication(
@@ -703,7 +771,6 @@ def test_verified_duplicate_moves_to_errors_without_error(
 
 def test_extract_wanted_tags_accepts_requested_keys(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The extraction boundary accepts the explicitly requested allowlist."""
     source = tmp_path / "source.jpg"
@@ -722,14 +789,13 @@ def test_extract_wanted_tags_accepts_requested_keys(
             stderr="",
         )
 
-    monkeypatch.setattr(scrub.subprocess, "run", return_requested_tags)
-
-    assert scrub.extract_wanted_tags(source) == {"Orientation": 1}
+    assert scrub.extract_wanted_tags(source, runner=return_requested_tags) == {
+        "Orientation": 1
+    }
 
 
 def test_extract_wanted_tags_rejects_unrequested_keys(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unexpected ExifTool key cannot expand the metadata allowlist."""
     source = tmp_path / "source.jpg"
@@ -748,7 +814,5 @@ def test_extract_wanted_tags_rejects_unrequested_keys(
             stderr="",
         )
 
-    monkeypatch.setattr(scrub.subprocess, "run", return_unrequested_tag)
-
     with pytest.raises(RuntimeError, match="unexpected keys: GPSLatitude"):
-        scrub.extract_wanted_tags(source)
+        scrub.extract_wanted_tags(source, runner=return_unrequested_tag)

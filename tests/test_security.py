@@ -25,14 +25,8 @@ def _run_security_container(args: list[str], mounts: list[str] | None = None) ->
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def _skip_if_docker_unavailable(result: subprocess.CompletedProcess) -> None:
-    if "permission denied while trying to connect to the Docker daemon socket" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test: permission denied")
-    if "Cannot connect to the Docker daemon" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test")
-
-
 @pytest.mark.smoke
+@pytest.mark.docker
 def test_root_user_blocked_without_allow_root():
     """Ensure container exits with error when run as root without ALLOW_ROOT=1."""
     result = subprocess.run([
@@ -44,6 +38,7 @@ def test_root_user_blocked_without_allow_root():
 
 
 @pytest.mark.smoke
+@pytest.mark.docker
 def test_root_user_allowed_with_env_override():
     """Ensure container runs successfully as root if ALLOW_ROOT=1 is set."""
     result = subprocess.run([
@@ -56,6 +51,7 @@ def test_root_user_allowed_with_env_override():
     assert "Running as root" not in result.stdout + result.stderr  # It should silently allow
 
 
+@pytest.mark.docker
 def test_manual_mode_rejects_relative_escape(tmp_path):
     """Passing ../path should be rejected before it can escape /photos."""
     (tmp_path / "dummy.jpg").write_text("placeholder", encoding="utf-8")
@@ -65,15 +61,11 @@ def test_manual_mode_rejects_relative_escape(tmp_path):
         mounts=["-v", f"{tmp_path}:/photos"]
     )
 
-    if "permission denied while trying to connect to the Docker daemon socket" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test: permission denied")
-    if "Cannot connect to the Docker daemon" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test")
-
     assert result.returncode != 0, "Process should exit with failure for escaping relative path"
     assert "escapes allowed root" in result.stderr + result.stdout
 
 
+@pytest.mark.docker
 def test_manual_mode_rejects_absolute_escape(tmp_path):
     """Passing an absolute path outside /photos should also be rejected."""
     (tmp_path / "dummy.jpg").write_text("placeholder", encoding="utf-8")
@@ -82,11 +74,6 @@ def test_manual_mode_rejects_absolute_escape(tmp_path):
         ["--clean-inline", "--dry-run", "/etc/passwd"],
         mounts=["-v", f"{tmp_path}:/photos"]
     )
-
-    if "permission denied while trying to connect to the Docker daemon socket" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test: permission denied")
-    if "Cannot connect to the Docker daemon" in result.stderr:
-        pytest.skip("Docker daemon unavailable for test")
 
     assert result.returncode != 0, "Process should exit with failure for absolute path outside root"
     assert "escapes allowed root" in result.stderr + result.stdout
@@ -118,28 +105,20 @@ def test_resolve_cli_path_rejects_symlink(tmp_path, monkeypatch):
         scrub.resolve_cli_path(Path("link.jpg"))
 
 
-def test_scrub_file_rejects_symlink_destination(tmp_path, monkeypatch):
+def test_scrub_file_rejects_symlink_destination(tmp_path: Path) -> None:
+    """A symlink destination is refused before the real pipeline runs."""
     src = tmp_path / "input.jpg"
     dst_dir = tmp_path / "output"
     dst_dir.mkdir()
-    src.write_bytes(b"jpeg")
+    shutil.copy(SAMPLE_IMAGE, src)
     (dst_dir / src.name).symlink_to(src)
-
-    run_called = False
-
-    def fake_run(*args, **kwargs):
-        nonlocal run_called
-        run_called = True
-        return subprocess.CompletedProcess(args, 0)
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
 
     result = scrub.scrub_file(src, output_path=dst_dir)
 
     assert result.kind is OutcomeKind.FAILED
     assert result.reason_code == "destination_symlink"
     assert "symlink" in (result.error_message or "")
-    assert run_called is False, "ExifTool should not run when destination is a symlink"
+    assert src.read_bytes() == SAMPLE_IMAGE.read_bytes()
 
 
 def test_output_option_rejects_system_dir_creation(tmp_path, monkeypatch):
@@ -151,7 +130,8 @@ def test_output_option_rejects_system_dir_creation(tmp_path, monkeypatch):
         scrub.resolve_output_dir(Path("/usr/local/scrubbed"))
 
 
-def test_auto_scrub_delete_original_skips_move(tmp_path, monkeypatch):
+def test_auto_scrub_delete_original_skips_move(tmp_path: Path, monkeypatch) -> None:
+    """Auto mode with delete-original deletes the source without archiving it."""
     root = tmp_path / "photos"
     input_dir = root / "input"
     output_dir = root / "output"
@@ -161,7 +141,7 @@ def test_auto_scrub_delete_original_skips_move(tmp_path, monkeypatch):
         d.mkdir(parents=True, exist_ok=True)
 
     file_path = input_dir / "one.jpg"
-    file_path.write_bytes(b"jpeg")
+    shutil.copy(SAMPLE_IMAGE, file_path)
 
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", root)
     monkeypatch.setattr(scrub, "INPUT_DIR", input_dir)
@@ -170,29 +150,12 @@ def test_auto_scrub_delete_original_skips_move(tmp_path, monkeypatch):
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
     monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
 
-    moves: list[tuple[Path, Path]] = []
-
-    def fake_move(src, dst):
-        moves.append((Path(src), Path(dst)))
-
-    def fake_scrub_file(path, output_path, delete_original, **kwargs):
-        if delete_original and path.exists():
-            path.unlink()
-        return ScrubResult(
-            input_path=path,
-            output_path=output_path,
-            kind=OutcomeKind.SCRUBBED,
-            reason_code="output_published",
-        )
-
-    monkeypatch.setattr(scrub.shutil, "move", fake_move)
-    monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
-
     summary = scrub.ScrubSummary()
     scrub.auto_scrub(summary=summary, delete_original=True, stable_seconds=0)
 
-    assert moves == []
     assert not file_path.exists()
+    assert (output_dir / file_path.name).is_file()
+    assert list(processed_dir.iterdir()) == []
     assert summary.scrubbed == 1
 
 
@@ -381,6 +344,7 @@ def test_manual_scrub_skips_symlink_input(tmp_path, monkeypatch):
 
 
 @pytest.mark.smoke
+@pytest.mark.docker
 def test_auto_mode_scrubs_with_hardening_flags(tmp_path):
     """Full auto pipeline works with read-only + no-new-privileges flags."""
     input_dir = tmp_path / "input"
@@ -417,7 +381,6 @@ def test_auto_mode_scrubs_with_hardening_flags(tmp_path):
     ]
 
     result = subprocess.run(cmd, capture_output=True, text=True)
-    _skip_if_docker_unavailable(result)
 
     assert result.returncode == 0, result.stderr or result.stdout
     assert (output_dir / sample.name).exists(), "Scrubbed file missing in output"

@@ -19,6 +19,8 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 SAMPLE_IMAGE = ASSETS_DIR / "sample_with_exif.jpg"
 EXIFTOOL = shutil.which("exiftool")
 
+pytestmark = pytest.mark.docker
+
 
 def load_exif_json(path: Path) -> dict:
     raw = subprocess.check_output([EXIFTOOL, "-j", "-G1", str(path)], text=True)

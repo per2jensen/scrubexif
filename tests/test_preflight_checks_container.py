@@ -17,6 +17,8 @@ import pytest
 
 IMAGE = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 
+pytestmark = pytest.mark.docker
+
 
 def run_container(mounts: list[str], args: list[str] | None = None) -> subprocess.CompletedProcess:
     """Run container with mounts and current UID (unless root)."""

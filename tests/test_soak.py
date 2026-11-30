@@ -28,7 +28,7 @@ import pytest
 from tests._docker import mk_mounts, run_container
 from .conftest import create_fake_jpeg
 
-pytestmark = pytest.mark.soak
+pytestmark = [pytest.mark.soak, pytest.mark.docker]
 
 
 def _envint(name: str, default: int) -> int:

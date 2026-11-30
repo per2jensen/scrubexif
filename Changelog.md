@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Publication now reports a committed audited output with `published=1` when
+  removing the destination-side temporary file fails after the atomic link,
+  instead of misreporting a failed scrub with no publication fact.
+- Rename validation now rejects zero-length `%r` and `%n` tokens before any
+  file is modified, so formats such as `%r0` can no longer produce broken
+  destination names.
+
+### Tests
+
+- Replaced replaceable OS-operation monkeypatch tests with real filesystem,
+  PATH, subprocess, parser, and injected-runner conditions, retaining only the
+  four ``Path.unlink`` failures that cannot be triggered portably on a real
+  filesystem. Permission-based cases skip when running as root.
+- Added a privacy-safe camera fixture preparation script that strips real
+  identifying fields, injects neutral 90°N/0°E GPS and synthetic serial values,
+  and writes a reproducibility manifest.
+- Gated Docker-daemon-dependent tests behind a centralized availability check
+  and consistent `docker` markers, so the default suite skips cleanly when the
+  Docker socket is unavailable instead of failing with socket errors.
+
 ## 0.8.0 - 2026-10-16
 
 ### Added

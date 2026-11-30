@@ -11,8 +11,8 @@ Covers:
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
-from typing import List
 
 import pytest
 
@@ -26,6 +26,7 @@ SAFE_JPEG_BYTES = (
     + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
     + b"\x11\xff\xd9"
 )
+SAMPLE_IMAGE = Path(__file__).parent / "assets" / "sample_with_exif.jpg"
 
 
 def _setup_simple_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
@@ -53,7 +54,7 @@ def _setup_simple_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
     return root, output
 
 
-def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(tmp_path, monkeypatch):
+def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(tmp_path: Path, monkeypatch) -> None:
     """
     Ensure:
       - /photos/output is created automatically
@@ -67,22 +68,7 @@ def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(tmp_path, 
     # Create four files with different JPEG extensions
     names = ["one.jpg", "two.jpeg", "three.JPG", "four.JPEG"]
     for name in names:
-        (photos_root / name).write_bytes(f"data-{name}".encode("utf-8"))
-
-    # Stub exiftool calls so we don't depend on the binary in unit tests
-    commands: List[list[str]] = []
-
-    def fake_run(cmd, capture_output=False, text=False, encoding=None, errors=None):
-        commands.append(cmd)
-        if "-outfile" in cmd:
-            Path(cmd[cmd.index("-outfile") + 1]).write_bytes(SAFE_JPEG_BYTES)
-        class R:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-        return R()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
+        shutil.copy(SAMPLE_IMAGE, photos_root / name)
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(
@@ -103,11 +89,10 @@ def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(tmp_path, 
     assert summary.scrubbed == len(names)
     assert summary.errors == 0
 
-    processed = sorted(Path(cmd[-1]).name for cmd in commands)
-    assert processed == sorted(names)
+    assert sorted(path.name for path in output_dir.iterdir()) == sorted(names)
 
 
-def test_simple_mode_does_not_modify_original_files(tmp_path, monkeypatch):
+def test_simple_mode_does_not_modify_original_files(tmp_path: Path, monkeypatch) -> None:
     """
     Ensure that default mode never modifies or deletes the original files:
     - All originals still exist after the run
@@ -120,20 +105,8 @@ def test_simple_mode_does_not_modify_original_files(tmp_path, monkeypatch):
 
     for name in names:
         p = photos_root / name
-        data = f"original-{name}".encode("utf-8")
-        p.write_bytes(data)
-        original_bytes[p] = data
-
-    def fake_run(cmd, capture_output=False, text=False, encoding=None, errors=None):
-        if "-outfile" in cmd:
-            Path(cmd[cmd.index("-outfile") + 1]).write_bytes(SAFE_JPEG_BYTES)
-        class R:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-        return R()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
+        shutil.copy(SAMPLE_IMAGE, p)
+        original_bytes[p] = p.read_bytes()
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(
@@ -188,49 +161,27 @@ def test_default_mode_refuses_preexisting_output_when_not_explicit(tmp_path, mon
     assert "Output directory already exists" in capsys.readouterr().err
 
 
-def test_explicit_output_accepts_preexisting_directory(tmp_path, monkeypatch):
+def test_explicit_output_accepts_preexisting_directory(tmp_path: Path, monkeypatch) -> None:
     """output_explicit=True: pre-existing output dir must be accepted (e.g. bind-mount use case)."""
     photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
     output_dir.mkdir(parents=True)
-    (photos_root / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 100)
-
-    def fake_run(cmd, capture_output=False, text=False, encoding=None, errors=None):
-        if "-outfile" in cmd:
-            Path(cmd[cmd.index("-outfile") + 1]).write_bytes(SAFE_JPEG_BYTES)
-        class R:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-        return R()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
+    shutil.copy(SAMPLE_IMAGE, photos_root / "photo.jpg")
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(summary=summary, output_explicit=True)
 
     assert summary.scrubbed == 1
-    assert (output_dir / "photo.jpg").read_bytes() == SAFE_JPEG_BYTES
+    assert (output_dir / "photo.jpg").is_file()
 
 
-def test_simple_mode_allows_custom_output_dir(tmp_path, monkeypatch):
+def test_simple_mode_allows_custom_output_dir(tmp_path: Path, monkeypatch) -> None:
     photos_root, _ = _setup_simple_env(tmp_path, monkeypatch)
 
     custom_output = scrub.resolve_output_dir(Path("scrubbed"))
     monkeypatch.setattr(scrub, "OUTPUT_DIR", custom_output)
 
     # Create a JPEG in the photos root
-    (photos_root / "one.jpg").write_bytes(b"jpeg")
-
-    def fake_run(cmd, capture_output=False, text=False, encoding=None, errors=None):
-        if "-outfile" in cmd:
-            Path(cmd[cmd.index("-outfile") + 1]).write_bytes(SAFE_JPEG_BYTES)
-        class R:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-        return R()
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
+    shutil.copy(SAMPLE_IMAGE, photos_root / "one.jpg")
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(
@@ -244,6 +195,7 @@ def test_simple_mode_allows_custom_output_dir(tmp_path, monkeypatch):
 
     assert custom_output.is_dir()
     assert summary.scrubbed == 1
+    assert (custom_output / "one.jpg").is_file()
 
 
 def test_simple_scrub_verified_duplicate_skips_and_preserves_original(

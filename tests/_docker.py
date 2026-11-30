@@ -6,6 +6,7 @@ Shared Docker helpers for scrubexif tests.
 - mk_mounts: build standard -v mounts
 - run_container: run the container with stable defaults and envs
 - ensure_image: builds SCRUBEXIF_IMAGE if missing, with streamed logs + timeout
+- docker_available: cached probe for whether the Docker daemon is reachable
 """
 
 from __future__ import annotations
@@ -21,12 +22,38 @@ BUILD_TIMEOUT = int(os.getenv("SCRUBEXIF_BUILD_TIMEOUT", "900"))  # 15 min
 AUTOBUILD = os.getenv("SCRUBEXIF_AUTOBUILD", "1")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+_DOCKER_AVAILABLE: bool | None = None
+
 def _cmd_ok(cmd: list[str]) -> bool:
     try:
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         return True
     except subprocess.CalledProcessError:
         return False
+
+
+def docker_available() -> bool:
+    """Return whether the local Docker daemon is reachable.
+
+    The first probe is cached so the daemon is only contacted once per test
+    session. A missing ``docker`` executable counts as unavailable.
+
+    Returns:
+        True when ``docker info`` exits successfully, False otherwise.
+    """
+    global _DOCKER_AVAILABLE
+    if _DOCKER_AVAILABLE is None:
+        try:
+            result = subprocess.run(
+                ["docker", "info"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            _DOCKER_AVAILABLE = result.returncode == 0
+        except FileNotFoundError:
+            _DOCKER_AVAILABLE = False
+    return _DOCKER_AVAILABLE
 
 def image_exists(image: str) -> bool:
     return _cmd_ok(["docker", "image", "inspect", image])

@@ -273,6 +273,28 @@ def test_scrub_result_post_publication_failure_preserves_publication_fact() -> N
     assert outcome.duplicate_verified is False
 
 
+def test_scrub_result_publication_cleanup_failure_preserves_publication_fact() -> None:
+    """A staging-cleanup failure reports publication in the publication phase."""
+    output = Path("/photos/output/photo.jpg")
+    outcome = scrub._scrub_result_to_file_outcome(
+        ScrubResult(
+            input_path=Path("/photos/input/photo.jpg"),
+            output_path=output,
+            kind=OutcomeKind.FAILED,
+            reason_code="publication_cleanup_failed",
+            error_message="staging cleanup failed after publication",
+        )
+    )
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.phase is ProcessingPhase.PUBLICATION
+    assert outcome.published is True
+    assert outcome.intended_output_path == output
+    assert outcome.actual_output_path == output
+    assert outcome.source_disposition is SourceDisposition.UNCHANGED
+    assert outcome.duplicate_verified is False
+
+
 def test_scrub_result_late_rename_collision_records_publication_phase() -> None:
     """A collision after scrub and audit remains a publication failure.
 

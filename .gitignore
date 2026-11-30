@@ -9,6 +9,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+# gThumb comment sidecars (local application state)
+.comments/
+
 # Docker / build output
 *.tar
 *.log

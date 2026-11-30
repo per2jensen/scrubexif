@@ -45,21 +45,14 @@ def test_save_state_replace_failure_cleans_only_owned_temp(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An atomic-replace failure preserves user files and removes the owned temp."""
+    """A real replace failure preserves user files and removes the owned temp."""
     state_file = tmp_path / "state.json"
+    state_file.mkdir()
+    (state_file / "occupied").write_bytes(b"user-owned")
     legacy_temp = state_file.with_suffix(".json.tmp")
     legacy_temp.write_bytes(b"user-owned")
     monkeypatch.setattr(scrub, "STATE_FILE", state_file)
     monkeypatch.setattr(scrub, "_warned_state_disabled", False)
-
-    # Atomic replacement failures depend on OS/filesystem conditions and are not
-    # reliably reproducible with permissions when tests run as root.
-    def fail_replace(source: Path, destination: Path) -> None:
-        """Simulate an OS-level failure during final state publication."""
-        del source, destination
-        raise PermissionError("simulated state replace failure")
-
-    monkeypatch.setattr(scrub.os, "replace", fail_replace)
 
     scrub.save_state({"photo.jpg": {"size": 12}})
 

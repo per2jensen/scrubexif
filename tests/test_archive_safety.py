@@ -124,11 +124,11 @@ def test_archive_no_clobber_publish_failure_preserves_source_and_cleans_temp(
     assert list(archive_directory.iterdir()) == []
 
 
-def test_archive_no_clobber_source_removal_failure_preserves_both_copies(
+def test_archive_no_clobber_cleanup_failure_preserves_source_and_archive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A source-unlink failure leaves both the published archive and source intact."""
+    """A post-commit cleanup failure leaves both the archive and source intact."""
     source_directory = tmp_path / "input"
     archive_directory = tmp_path / "processed"
     source_directory.mkdir()
@@ -137,18 +137,42 @@ def test_archive_no_clobber_source_removal_failure_preserves_both_copies(
     source.write_bytes(b"original")
     original_unlink = Path.unlink
 
-    # Source unlink failures are OS-level conditions that cannot be induced
-    # portably without also changing directory access for the test process.
-    def fail_source_unlink(path: Path, missing_ok: bool = False) -> None:
-        """Fail only removal of the intake source."""
-        if path == source:
-            raise PermissionError("simulated source removal failure")
+    def fail_archive_cleanup(path: Path, missing_ok: bool = False) -> None:
+        """Fail only cleanup of the owned archive temporary copy."""
+        if (
+            path.parent == archive_directory
+            and path.name.startswith(".scrubexif_archive_")
+        ):
+            raise PermissionError("simulated archive temporary cleanup failure")
         original_unlink(path, missing_ok=missing_ok)
 
-    monkeypatch.setattr(Path, "unlink", fail_source_unlink)
+    monkeypatch.setattr(Path, "unlink", fail_archive_cleanup)
 
-    with pytest.raises(scrub.ArchiveError, match="could not remove the source"):
+    with pytest.raises(scrub.ArchiveError, match="could not remove the temporary archive entry"):
         scrub._archive_no_clobber(source, archive_directory)
+
+    assert source.read_bytes() == b"original"
+    assert (archive_directory / source.name).read_bytes() == b"original"
+
+
+def test_archive_no_clobber_source_removal_failure_preserves_both_copies(
+    tmp_path: Path,
+) -> None:
+    """A real source-unlink failure leaves archive and source intact."""
+    if os.geteuid() == 0:
+        pytest.skip("directory permissions do not constrain root")
+    source_directory = tmp_path / "input"
+    archive_directory = tmp_path / "processed"
+    source_directory.mkdir()
+    archive_directory.mkdir()
+    source = source_directory / "photo.jpg"
+    source.write_bytes(b"original")
+    source_directory.chmod(0o555)
+    try:
+        with pytest.raises(scrub.ArchiveError, match="could not remove the source"):
+            scrub._archive_no_clobber(source, archive_directory)
+    finally:
+        source_directory.chmod(0o755)
 
     assert source.read_bytes() == b"original"
     assert (archive_directory / source.name).read_bytes() == b"original"

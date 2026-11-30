@@ -24,6 +24,8 @@ from tests._docker import mk_mounts, run_container
 ASSETS_DIR = Path(__file__).parent / "assets"
 SAMPLE_IMAGE = ASSETS_DIR / "sample_with_exif.jpg"
 
+pytestmark = pytest.mark.docker
+
 
 @pytest.fixture
 def io_dirs(tmp_path: Path):

@@ -493,6 +493,7 @@ def build_rename_plan(
     output_directory: Path | None,
     counter: dict[str, int],
     limits: RenamePlanLimits,
+    temporary_directory: Path | None = None,
 ) -> RenamePlan:
     """Build a complete two-pass rename plan with bounded memory use.
 
@@ -502,6 +503,7 @@ def build_rename_plan(
         output_directory: Shared output directory, or None for clean-inline.
         counter: Per-invocation sequential-token counter.
         limits: Planning resource limits.
+        temporary_directory: Optional directory for the temporary SQLite plan.
 
     Returns:
         Owned disk-backed rename plan. Callers must close it.
@@ -522,11 +524,17 @@ def build_rename_plan(
         raise ValueError("counter['n'] must be a non-negative integer")
     if not isinstance(limits, RenamePlanLimits):
         raise ValueError("limits must be a RenamePlanLimits instance")
+    if temporary_directory is not None:
+        if not isinstance(temporary_directory, Path) or not temporary_directory.is_dir():
+            raise ValueError("temporary_directory must be an existing directory or None")
 
-    descriptor, raw_database_path = tempfile.mkstemp(
-        prefix="scrubexif-rename-plan-",
-        suffix=".sqlite3",
-    )
+    mkstemp_arguments: dict[str, object] = {
+        "prefix": "scrubexif-rename-plan-",
+        "suffix": ".sqlite3",
+    }
+    if temporary_directory is not None:
+        mkstemp_arguments["dir"] = temporary_directory
+    descriptor, raw_database_path = tempfile.mkstemp(**mkstemp_arguments)
     os.close(descriptor)
     database_path = Path(raw_database_path)
     connection: sqlite3.Connection | None = None

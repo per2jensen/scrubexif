@@ -50,21 +50,25 @@ def test_modified_license_does_not_match_pinned_sha256(tmp_path: Path) -> None:
     assert _calculate_sha256(modified_license) != EXPECTED_LICENSE_SHA256
 
 
+@pytest.mark.docker
 def test_tmp_writable_in_container():
     cp = run_container(entrypoint="bash", args=["-c", "echo ok > /tmp/x && cat /tmp/x"])
     assert "ok" in cp.stdout.lower()
 
 
+@pytest.mark.docker
 def test_exiftool_available():
     cp = run_container(entrypoint="exiftool", args=["-ver"])
     assert cp.returncode == 0
 
 
+@pytest.mark.docker
 def test_jpegtran_available():
     cp = run_container(entrypoint="jpegtran", args=["-version"])
     assert cp.returncode == 0
 
 
+@pytest.mark.docker
 def test_scrubexif_invokable():
     """The packaged CLI prints the exact version and license metadata."""
     cp = run_container(args=["--version"])
@@ -73,6 +77,7 @@ def test_scrubexif_invokable():
     assert cp.stderr == ""
 
 
+@pytest.mark.docker
 def test_complete_license_is_packaged_in_distribution_metadata() -> None:
     """The final image declares GPL and contains the exact LICENSE file."""
     script = (
@@ -96,6 +101,7 @@ def test_complete_license_is_packaged_in_distribution_metadata() -> None:
     assert cp.stderr == ""
 
 
+@pytest.mark.docker
 def test_complete_license_is_not_copied_beside_scrub_module() -> None:
     """The final image does not duplicate LICENSE in the import package."""
     script = (
@@ -112,6 +118,7 @@ def test_complete_license_is_not_copied_beside_scrub_module() -> None:
     assert cp.stderr == ""
 
 
+@pytest.mark.docker
 def test_stability_env_override_prints():
     cp = run_container(envs={"SCRUBEXIF_STABLE_SECONDS": "0"}, args=["--version"])
     joined = (cp.stdout + cp.stderr).lower()

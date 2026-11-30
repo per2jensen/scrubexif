@@ -23,9 +23,6 @@ Covers:
   - Integration: Output directory banner shows physical host path
 """
 
-import builtins
-import io
-import sys
 from pathlib import Path
 
 import pytest
@@ -193,85 +190,60 @@ _UNRELATED_LINES = (
 )
 
 
-def _patch_mountinfo(monkeypatch, content: str) -> None:
-    """
-    Redirect reads of /proc/self/mountinfo to *content*; all other opens are real.
-    """
-    real_open = builtins.open
-
-    def _fake_open(path, *args, **kwargs):
-        if str(path) == "/proc/self/mountinfo":
-            return io.StringIO(content)
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", _fake_open)
-
-
 # --- positive tests ---------------------------------------------------------
 
-def test_resolve_mount_source_finds_host_path(monkeypatch):
+def test_resolve_mount_source_finds_host_path() -> None:
     """Standard bind-mount entry → host path returned."""
-    _patch_mountinfo(monkeypatch, _BIND_MOUNT_LINE)
-    assert scrub._resolve_mount_source(Path("/photos")) == "/srv/photos"
+    assert scrub._resolve_mount_source_from_text(_BIND_MOUNT_LINE, Path("/photos")) == "/srv/photos"
 
 
-def test_resolve_mount_source_correct_entry_matched_among_many(monkeypatch):
+def test_resolve_mount_source_correct_entry_matched_among_many() -> None:
     """Multiple unrelated entries present → only the matching mount_point used."""
-    _patch_mountinfo(monkeypatch, _UNRELATED_LINES + _BIND_MOUNT_LINE)
-    assert scrub._resolve_mount_source(Path("/photos")) == "/srv/photos"
+    content = _UNRELATED_LINES + _BIND_MOUNT_LINE
+    assert scrub._resolve_mount_source_from_text(content, Path("/photos")) == "/srv/photos"
 
 
-def test_resolve_mount_source_unescapes_spaces_in_path(monkeypatch):
+def test_resolve_mount_source_unescapes_spaces_in_path() -> None:
     r"""Paths containing \040 (space) are correctly unescaped."""
     entry = "123 1 8:1 /my\\040photos /photos rw - ext4 /dev/sda1 rw\n"
-    _patch_mountinfo(monkeypatch, entry)
-    assert scrub._resolve_mount_source(Path("/photos")) == "/my photos"
+    assert scrub._resolve_mount_source_from_text(entry, Path("/photos")) == "/my photos"
 
 
-def test_resolve_mount_source_post_field_fallback(monkeypatch):
+def test_resolve_mount_source_post_field_fallback() -> None:
     """When root does not start with '/', fall back to post_fields[1] if it does."""
     entry = "123 1 8:1 relpath /photos rw - ext4 /dev/sda1 rw\n"
-    _patch_mountinfo(monkeypatch, entry)
-    assert scrub._resolve_mount_source(Path("/photos")) == "/dev/sda1"
+    assert scrub._resolve_mount_source_from_text(entry, Path("/photos")) == "/dev/sda1"
 
 
-def test_resolve_mount_source_skips_bad_lines_finds_good_one(monkeypatch):
+def test_resolve_mount_source_skips_bad_lines_finds_good_one() -> None:
     """Malformed lines are skipped; a valid entry later in the file is still found."""
     content = (
         "no dash separator here\n"           # missing ' - '
         "1 2 3 - ext4 /dev/sda1 rw\n"       # fewer than 5 pre-fields
         + _BIND_MOUNT_LINE
     )
-    _patch_mountinfo(monkeypatch, content)
-    assert scrub._resolve_mount_source(Path("/photos")) == "/srv/photos"
+    assert scrub._resolve_mount_source_from_text(content, Path("/photos")) == "/srv/photos"
 
 
 # --- negative tests ---------------------------------------------------------
 
-def test_resolve_mount_source_no_matching_entry_returns_none(monkeypatch):
+def test_resolve_mount_source_no_matching_entry_returns_none() -> None:
     """No entry for the requested path → None."""
-    _patch_mountinfo(monkeypatch, _UNRELATED_LINES)
-    assert scrub._resolve_mount_source(Path("/photos")) is None
+    assert scrub._resolve_mount_source_from_text(_UNRELATED_LINES, Path("/photos")) is None
 
 
-def test_resolve_mount_source_oserror_returns_none(monkeypatch):
-    """Unreadable /proc/self/mountinfo → None, no exception raised."""
-    real_open = builtins.open
-
-    def _raise(path, *args, **kwargs):
-        if str(path) == "/proc/self/mountinfo":
-            raise OSError("permission denied")
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", _raise)
-    assert scrub._resolve_mount_source(Path("/photos")) is None
+def test_resolve_mount_source_oserror_returns_none(tmp_path: Path) -> None:
+    """A missing mountinfo file returns None without raising."""
+    assert scrub._resolve_mount_source(
+        Path("/photos"),
+        mountinfo_path=tmp_path / "missing-mountinfo",
+    ) is None
 
 
-def test_resolve_mount_source_neither_root_nor_post_returns_none(monkeypatch):
+def test_resolve_mount_source_neither_root_nor_post_returns_none() -> None:
     """root and post_fields[1] both lack a leading '/' → None."""
     entry = "123 1 8:1 relpath /photos rw - tmpfs none rw\n"
-    _patch_mountinfo(monkeypatch, entry)
-    assert scrub._resolve_mount_source(Path("/photos")) is None
+    assert scrub._resolve_mount_source_from_text(entry, Path("/photos")) is None
 
 
 # ---------------------------------------------------------------------------
@@ -283,9 +255,13 @@ def test_full_pipeline_bind_mount_shows_host_path(monkeypatch):
     Bind-mount present in mountinfo → _format_path_with_host returns the
     physical host path, not the container path.
     """
-    _patch_mountinfo(monkeypatch, _BIND_MOUNT_LINE)
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
     monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    monkeypatch.setattr(
+        scrub,
+        "_resolve_mount_source",
+        _mount_resolver("/srv/photos", {}),
+    )
 
     result = scrub._format_path_with_host(Path("/photos/input/file.jpg"))
     assert result == "/srv/photos/input/file.jpg"
@@ -296,9 +272,9 @@ def test_full_pipeline_no_mount_falls_back_to_container_path(monkeypatch):
     No bind-mount entry in mountinfo → _format_path_with_host falls back to
     the container path rather than crashing or returning garbage.
     """
-    _patch_mountinfo(monkeypatch, _UNRELATED_LINES)
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
     monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
 
     result = scrub._format_path_with_host(Path("/photos/input/file.jpg"))
     assert result == "/photos/input/file.jpg"
@@ -309,21 +285,22 @@ def test_full_pipeline_no_mount_falls_back_to_container_path(monkeypatch):
 # Simulates: -v /srv/input:/photos/input  -v /srv/output:/photos/output  etc.
 # ---------------------------------------------------------------------------
 
-_SUBDIR_MOUNT_LINES = (
-    "457 431 8:1 /srv/photosync/input/job1 /photos/input rw,relatime master:1 - ext4 /dev/sda1 rw\n"
-    "458 431 8:1 /mnt/vol/output /photos/output rw,relatime master:1 - ext4 /dev/sda1 rw\n"
-    "459 431 8:1 /mnt/vol/processed /photos/processed rw,relatime master:1 - ext4 /dev/sda1 rw\n"
-)
-
-
 def test_format_path_subdir_bind_mount_shows_host_path(monkeypatch):
     """
     PHOTOS_ROOT has no mount entry but each subdir is bind-mounted individually.
     _format_path_with_host must return the physical host path for each subdir.
     """
-    _patch_mountinfo(monkeypatch, _SUBDIR_MOUNT_LINES)
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
     monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    monkeypatch.setattr(
+        scrub,
+        "_resolve_mount_source",
+        lambda p: {
+            "/photos/input": "/srv/photosync/input/job1",
+            "/photos/output": "/mnt/vol/output",
+            "/photos/processed": "/mnt/vol/processed",
+        }.get(str(p)),
+    )
 
     assert scrub._format_path_with_host(Path("/photos/input")) == "/srv/photosync/input/job1"
     assert scrub._format_path_with_host(Path("/photos/output")) == "/mnt/vol/output"
@@ -334,9 +311,9 @@ def test_format_path_subdir_bind_mount_no_root_mount_falls_back(monkeypatch):
     """
     Neither PHOTOS_ROOT nor the specific subdir has a mount entry → container path returned.
     """
-    _patch_mountinfo(monkeypatch, _UNRELATED_LINES)
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
     monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", False)
+    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
 
     assert scrub._format_path_with_host(Path("/photos/input")) == "/photos/input"
     assert scrub._format_path_with_host(Path("/photos/output")) == "/photos/output"
@@ -344,9 +321,17 @@ def test_format_path_subdir_bind_mount_no_root_mount_falls_back(monkeypatch):
 
 def test_format_path_subdir_bind_mount_show_container_paths(monkeypatch):
     """With SHOW_CONTAINER_PATHS=True both container and host paths are shown."""
-    _patch_mountinfo(monkeypatch, _SUBDIR_MOUNT_LINES)
     monkeypatch.setattr(scrub, "PHOTOS_ROOT", Path("/photos"))
     monkeypatch.setattr(scrub, "SHOW_CONTAINER_PATHS", True)
+    monkeypatch.setattr(
+        scrub,
+        "_resolve_mount_source",
+        lambda p: {
+            "/photos/input": "/srv/photosync/input/job1",
+            "/photos/output": "/mnt/vol/output",
+            "/photos/processed": "/mnt/vol/processed",
+        }.get(str(p)),
+    )
 
     assert (
         scrub._format_path_with_host(Path("/photos/input"))

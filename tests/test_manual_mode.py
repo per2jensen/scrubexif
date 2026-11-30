@@ -56,6 +56,7 @@ def run_container_manual(args: list[str], mounts: list[str] = None):
     )
 
 
+@pytest.mark.docker
 def test_manual_mode_two_files(sample_files):
     f1, f2 = sample_files
     result = run_container_manual(["--clean-inline", "--log-level", "debug",
@@ -67,6 +68,7 @@ def test_manual_mode_two_files(sample_files):
 
 
 @pytest.mark.regression
+@pytest.mark.docker
 def test_manual_mode_hard_link_aliases_are_both_scrubbed(tmp_path: Path) -> None:
     """Atomic clean-inline publication sanitizes every hard-link pathname.
 
@@ -99,12 +101,14 @@ def test_manual_mode_hard_link_aliases_are_both_scrubbed(tmp_path: Path) -> None
     assert first.stat().st_ino != alias.stat().st_ino
 
 
+@pytest.mark.docker
 def test_manual_mode_no_files(tmp_path):
     result = run_container_manual(["--clean-inline", "--log-level", "debug"], mounts=["-v", f"{tmp_path}:/photos"])
     assert result.returncode == 0
     assert "⚠️ No files provided" in result.stdout or "⚠️ No JPEGs matched" in result.stdout
 
 
+@pytest.mark.docker
 def test_manual_mode_recursive_short_flag(tmp_path):
     sub = tmp_path / "sub"
     sub.mkdir()
@@ -115,6 +119,7 @@ def test_manual_mode_recursive_short_flag(tmp_path):
     assert "✅ Saved scrubbed file" in result.stdout
 
 
+@pytest.mark.docker
 def test_manual_mode_recursive_long_flag(tmp_path):
     sub = tmp_path / "sub"
     sub.mkdir()
@@ -125,6 +130,7 @@ def test_manual_mode_recursive_long_flag(tmp_path):
     assert "✅ Saved scrubbed file" in result.stdout
 
 
+@pytest.mark.docker
 def test_manual_mode_recursive_no_args(tmp_path: Path) -> None:
     """Scrub the nested JPEG when only the recursive option is supplied.
 
@@ -162,21 +168,23 @@ def test_manual_mode_recursive_no_args(tmp_path: Path) -> None:
     assert saved_paths[0].endswith("/deep/img.jpg")
 
 
-def test_manual_preview_cleans_tempfiles(tmp_path, monkeypatch):
+def test_manual_preview_cleans_tempfiles(tmp_path: Path) -> None:
+    """A real disposable preview leaves no owned temporary files behind."""
     sample = tmp_path / "sample.jpg"
     shutil.copy(SAMPLE_IMG, sample)
 
-    def fake_run(*args, **kwargs):
-        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
-
-    monkeypatch.setattr(scrub.subprocess, "run", fake_run)
-    monkeypatch.setattr(scrub, "print_tags", lambda *a, **k: None)
-
     summary = scrub.ScrubSummary()
-    scrub.manual_scrub([sample], summary, recursive=False, preview=True, show_tags_mode="both")
+    scrub.manual_scrub(
+        [sample],
+        summary,
+        recursive=False,
+        preview=True,
+        show_tags_mode=None,
+    )
 
-    leftover = list(tmp_path.glob("*.scrubbed.jpg"))
-    assert leftover == []
+    assert summary.report.previewed == 1
+    assert summary.report.failed == 0
+    assert list(tmp_path.iterdir()) == [sample]
 
 
 def test_manual_dry_run_with_after_tags_remains_planned(tmp_path: Path) -> None:
@@ -362,6 +370,7 @@ def test_manual_preview_negative_limit_raises_value_error(tmp_path: Path) -> Non
 
 
 @pytest.mark.integration
+@pytest.mark.docker
 def test_default_mode_preview_processes_scope_without_creating_output(
     tmp_path: Path,
 ) -> None:
@@ -404,6 +413,7 @@ def test_default_mode_preview_processes_scope_without_creating_output(
 
 
 @pytest.mark.regression
+@pytest.mark.docker
 def test_manual_mode_default_dir(tmp_path):
     # Create multiple JPEGs in root and subdir
     (tmp_path / "one.jpg").write_bytes(SAMPLE_BYTES)

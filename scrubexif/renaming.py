@@ -22,7 +22,9 @@ log = logging.getLogger(__name__)
 
 _MAX_PREFIX_LEN = 16
 _MAX_POSTFIX_LEN = 16
+_MIN_RANDOM_LEN = 1
 _MAX_RANDOM_LEN = 32
+_MIN_COUNTER_DIGITS = 1
 _MAX_COUNTER_DIGITS = 12
 _MAX_TOTAL_LEN = 64
 _DEFAULT_RANDOM_LEN = 8
@@ -219,6 +221,13 @@ def validate_rename_format(fmt: str) -> None:
     for _, raw, _, _ in tokens:
         if _token_letter(raw) == "r":
             n = _token_digits(raw)
+            if n is not None and n < _MIN_RANDOM_LEN:
+                print(
+                    f"❌ --rename token '{raw}' requests {n} hex characters; "
+                    f"minimum is {_MIN_RANDOM_LEN}.",
+                    flush=True,
+                )
+                raise SystemExit(1)
             if n is not None and n > _MAX_RANDOM_LEN:
                 print(
                     f"❌ --rename token '{raw}' requests {n} hex characters; "
@@ -231,6 +240,13 @@ def validate_rename_format(fmt: str) -> None:
     for _, raw, _, _ in tokens:
         if _token_letter(raw) == "n":
             n = _token_digits(raw)
+            if n is not None and n < _MIN_COUNTER_DIGITS:
+                print(
+                    f"❌ --rename token '{raw}' requests {n} digits; "
+                    f"minimum is {_MIN_COUNTER_DIGITS}.",
+                    flush=True,
+                )
+                raise SystemExit(1)
             if n is not None and n > _MAX_COUNTER_DIGITS:
                 print(
                     f"❌ --rename token '{raw}' requests {n} digits; "
@@ -409,7 +425,12 @@ def _random_hex(length: int) -> str:
 
     Returns:
         A hex string of exactly `length` characters.
+
+    Raises:
+        ValueError: If the length is not a positive integer.
     """
+    if not isinstance(length, int) or isinstance(length, bool) or length < 1:
+        raise ValueError("length must be a positive integer")
     # os.urandom gives cryptographically random bytes; each byte → 2 hex chars.
     byte_count = (length + 1) // 2
     return os.urandom(byte_count).hex()[:length]

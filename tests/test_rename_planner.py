@@ -115,13 +115,11 @@ def test_resolve_unique_destination_random_collision_rerolls(
 
 def test_build_rename_plan_file_limit_stops_without_changes(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The file-count breaker aborts before returning an executable plan."""
     sources = _make_sources(tmp_path, 3)
     planning_temp = tmp_path / "planning-temp"
     planning_temp.mkdir()
-    monkeypatch.setattr("scrubexif.rename_planner.tempfile.tempdir", str(planning_temp))
 
     with pytest.raises(RenamePlanningError, match="2-file limit"):
         build_rename_plan(
@@ -130,6 +128,7 @@ def test_build_rename_plan_file_limit_stops_without_changes(
             tmp_path / "output",
             {"n": 0},
             RenamePlanLimits(max_files=2),
+            temporary_directory=planning_temp,
         )
 
     assert all(source.exists() for source in sources)

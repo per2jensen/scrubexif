@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from scrubexif.renaming import resolve_rename, validate_rename_format
+from scrubexif.renaming import _random_hex, resolve_rename, validate_rename_format
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -36,9 +36,11 @@ class TestValidateAccepted:
     @pytest.mark.parametrize("fmt", [
         "%r8",
         "%r",
+        "%r1",
         "%u",
         "%n4",
         "%n",
+        "%n1",
         "%Y%m_%r6",
         "850_%r6",
         "%r6_backup",
@@ -108,8 +110,16 @@ class TestValidateRejected:
     def test_r_length_exceeds_max(self) -> None:
         self._expect_exit("%r33")
 
+    @pytest.mark.parametrize("fmt", ["%r0", "%r00"])
+    def test_r_length_below_min(self, fmt: str) -> None:
+        self._expect_exit(fmt)
+
     def test_n_digits_exceed_max(self) -> None:
         self._expect_exit("%n13")
+
+    @pytest.mark.parametrize("fmt", ["%n0", "%n00"])
+    def test_n_digits_below_min(self, fmt: str) -> None:
+        self._expect_exit(fmt)
 
     def test_total_length_exceeds_max(self) -> None:
         # %r32 (32) + %u (36) = 68 > 64
@@ -206,6 +216,10 @@ class TestResolveRename:
         result = resolve_rename("%r", _FAKE_PATH, _counter())
         assert re.match(r"^[0-9a-f]{8}$", result)
 
+    def test_r1_is_1_hex_char(self) -> None:
+        result = resolve_rename("%r1", _FAKE_PATH, _counter())
+        assert re.match(r"^[0-9a-f]{1}$", result)
+
     def test_u_is_uuid_v4(self) -> None:
         result = resolve_rename("%u", _FAKE_PATH, _counter())
         assert _UUID_RE.match(result), f"Not a UUID v4: {result!r}"
@@ -226,6 +240,12 @@ class TestResolveRename:
         result = resolve_rename("%n", _FAKE_PATH, c)
         assert result == "0100"
 
+    def test_n1_first_call_is_1(self) -> None:
+        c = _counter()
+        result = resolve_rename("%n1", _FAKE_PATH, c)
+        assert result == "1"
+        assert c["n"] == 1
+
     def test_prefix_with_r6(self) -> None:
         result = resolve_rename("850_%r6", _FAKE_PATH, _counter())
         assert result.startswith("850_")
@@ -244,6 +264,10 @@ class TestResolveRename:
         results = {resolve_rename("%r8", _FAKE_PATH, _counter()) for _ in range(10)}
         # With 8 hex chars the collision probability is negligible; all 10 should differ.
         assert len(results) > 1
+
+    def test_random_hex_rejects_zero_length(self) -> None:
+        with pytest.raises(ValueError, match="positive integer"):
+            _random_hex(0)
 
     @patch("scrubexif.renaming._read_datetime_original", return_value="2026:04:07 11:13:45")
     def test_year_from_exif(self, _mock) -> None:

@@ -11,6 +11,7 @@ from .conftest import create_fake_jpeg
 
 
 @pytest.mark.nightly
+@pytest.mark.docker
 def test_unstable_files_are_skipped_without_processing(tmp_path: Path):
     """
     With a high stability window and fresh mtimes, auto mode must skip processing.

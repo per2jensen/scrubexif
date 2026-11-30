@@ -1,0 +1,50 @@
+[
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-031419f4da3e.jpg",
+    "serial": "CAMERA-TEST-031419f4da3e",
+    "sha256": "a9f029247ae94f83636189ec3417431d17a061b7d1f6c1b729c0229117c7da52",
+    "source_sha256": "031419f4da3eeec74d6a5e93904ebcd675a1cef5732f7abec67a935b9ab8f918"
+  },
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-3a5977fda95f.jpg",
+    "serial": "CAMERA-TEST-3a5977fda95f",
+    "sha256": "3fef5b4e147195d587935ff0d856a33b7622c6fc24a788ae46ab64ff6459c342",
+    "source_sha256": "3a5977fda95fe3543ecbc8dcfaefad0bd69f3c557631604f84ef746a5e0bb00d"
+  },
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-80c63cdcd67e.jpg",
+    "serial": "CAMERA-TEST-80c63cdcd67e",
+    "sha256": "22bd7394b3c7254e2e47747bf5273bb6de58cd9290627dcb56c90965a721e831",
+    "source_sha256": "80c63cdcd67eef0bd5284bb898a69bf9a0585156f8d283bc8b2e9cfbea1cd9f7"
+  },
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-b2043971b2cf.jpg",
+    "serial": "CAMERA-TEST-b2043971b2cf",
+    "sha256": "1dfe6ac09ae8ee4a1dc279e73552ac5c169f1e724563a46b63b748f60dc2ccf9",
+    "source_sha256": "b2043971b2cf3905e18c8bece595520491c3414b0ba6aafb83e32489595c4a87"
+  },
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-c13da60725c6.jpg",
+    "serial": "CAMERA-TEST-c13da60725c6",
+    "sha256": "dee53a83b984d119135b85484b767d1242318f00b12577a78285067bc27df8fe",
+    "source_sha256": "c13da60725c6be11802bd9b2ed65e836db7bbb51ab3b8eeaafb7d4163e1e1daf"
+  },
+  {
+    "gps_latitude": 90.0,
+    "gps_longitude": 0.0,
+    "output": "fixture-ca020893c504.jpg",
+    "serial": "CAMERA-TEST-ca020893c504",
+    "sha256": "3023e75494986c71c0c99308186c1e387899a73281b09e0ff641da81d2fc3bcd",
+    "source_sha256": "ca020893c5043b0a0e2e4c973bfa2ad0b04bf557ecf22cbb8e95d89ba32c0733"
+  }
+]

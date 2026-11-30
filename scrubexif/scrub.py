@@ -103,6 +103,7 @@ _SCRUB_RESULT_REASON_KINDS = MappingProxyType({
     "existing_output_check_planned": OutcomeKind.PLANNED,
     "existing_output_unsafe": OutcomeKind.FAILED,
     "output_published": OutcomeKind.SCRUBBED,
+    "publication_cleanup_failed": OutcomeKind.FAILED,
     "rename_destination_appeared": OutcomeKind.FAILED,
     "rename_destination_conflict": OutcomeKind.FAILED,
     "rename_destination_symlink": OutcomeKind.FAILED,
@@ -376,6 +377,9 @@ def _scrub_result_to_file_outcome(
         "renamed_source_removal_failed",
         "source_deletion_failed",
     }
+    publication_cleanup_reasons = {
+        "publication_cleanup_failed",
+    }
     phase = ProcessingPhase.SCRUB
     if result.kind is OutcomeKind.PLANNED or result.reason_code in {
         "rename_destination_conflict",
@@ -391,6 +395,8 @@ def _scrub_result_to_file_outcome(
         "existing_output_unsafe",
     }:
         phase = ProcessingPhase.VERIFICATION
+    elif result.reason_code in publication_cleanup_reasons:
+        phase = ProcessingPhase.PUBLICATION
     elif result.kind is OutcomeKind.SCRUBBED or result.reason_code in {
         "destination_appeared",
         "destination_symlink",
@@ -427,6 +433,7 @@ def _scrub_result_to_file_outcome(
     published = (
         result.kind is OutcomeKind.SCRUBBED
         or result.reason_code in post_publication_reasons
+        or result.reason_code in publication_cleanup_reasons
     )
     actual_output_path = None
     if published or duplicate_verified:
@@ -673,32 +680,64 @@ def _unescape_mountinfo(value: str) -> str:
     )
 
 
-def _resolve_mount_source(path: Path) -> Optional[str]:
+def _resolve_mount_source_from_text(
+    mountinfo_text: str,
+    path: Path,
+) -> Optional[str]:
+    """Resolve a bind-mount source from parsed mountinfo text.
+
+    Args:
+        mountinfo_text: Complete ``/proc/self/mountinfo`` content.
+        path: Mount point whose source path is requested.
+
+    Returns:
+        Source path, or None when no usable entry matches.
+
+    Raises:
+        ValueError: If an argument has the wrong type.
     """
-    Best-effort resolve of a bind-mount source path for a mount point.
-    Falls back to None if /proc/self/mountinfo is unavailable or unhelpful.
+    if not isinstance(mountinfo_text, str):
+        raise ValueError("mountinfo_text must be a string")
+    if not isinstance(path, Path):
+        raise ValueError("path must be a pathlib.Path")
+
+    for line in mountinfo_text.splitlines():
+        if " - " not in line:
+            continue
+        pre, post = line.rstrip("\n").split(" - ", 1)
+        pre_fields = pre.split()
+        if len(pre_fields) < 5:
+            continue
+        root = _unescape_mountinfo(pre_fields[3])
+        mount_point = _unescape_mountinfo(pre_fields[4])
+        if mount_point != str(path):
+            continue
+        if root.startswith("/"):
+            return root
+        post_fields = post.split()
+        if len(post_fields) >= 2 and post_fields[1].startswith("/"):
+            return _unescape_mountinfo(post_fields[1])
+    return None
+
+
+def _resolve_mount_source(
+    path: Path,
+    mountinfo_path: Path = Path("/proc/self/mountinfo"),
+) -> Optional[str]:
+    """Best-effort resolve a bind-mount source path for a mount point.
+
+    Args:
+        path: Mount point whose source path is requested.
+        mountinfo_path: Path to the mountinfo file to read.
+
+    Returns:
+        Source path, or None if mountinfo is unavailable or unhelpful.
     """
     try:
-        with open("/proc/self/mountinfo", "r", encoding="utf-8") as f:
-            for line in f:
-                if " - " not in line:
-                    continue
-                pre, post = line.rstrip("\n").split(" - ", 1)
-                pre_fields = pre.split()
-                if len(pre_fields) < 5:
-                    continue
-                root = _unescape_mountinfo(pre_fields[3])
-                mount_point = _unescape_mountinfo(pre_fields[4])
-                if mount_point != str(path):
-                    continue
-                if root.startswith("/"):
-                    return root
-                post_fields = post.split()
-                if len(post_fields) >= 2 and post_fields[1].startswith("/"):
-                    return _unescape_mountinfo(post_fields[1])
+        with open(mountinfo_path, "r", encoding="utf-8") as mountinfo_file:
+            return _resolve_mount_source_from_text(mountinfo_file.read(), path)
     except OSError:
         return None
-    return None
 
 
 SHOW_CONTAINER_PATHS = False
@@ -1286,7 +1325,10 @@ def check_jpegtran() -> None:
         )
 
 
-def extract_wanted_tags(input_path: Path) -> dict[str, object]:
+def extract_wanted_tags(
+    input_path: Path,
+    runner: Callable[..., subprocess.CompletedProcess] | None = None,
+) -> dict[str, object]:
     """
     Extract the whitelist of EXIF tag values from a JPEG.
 
@@ -1296,6 +1338,7 @@ def extract_wanted_tags(input_path: Path) -> dict[str, object]:
 
     Args:
         input_path: Path to the source JPEG.
+        runner: Optional subprocess runner, defaulting to ``subprocess.run``.
 
     Returns:
         Dict mapping tag name to raw value (str, int, or float).
@@ -1305,7 +1348,8 @@ def extract_wanted_tags(input_path: Path) -> dict[str, object]:
     """
     tag_args = [f"-{tag}" for tag in TAGS_TO_EXTRACT]
     cmd = ["exiftool", "-j", "-n"] + tag_args + [str(input_path.absolute())]
-    result = subprocess.run(
+    process_runner = runner if runner is not None else subprocess.run
+    result = process_runner(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     if result.returncode != 0:
@@ -1785,6 +1829,29 @@ def _copy_audited_output_to_destination(
         raise
 
 
+class PublicationCleanupError(RuntimeError):
+    """Indicate that publication committed but temporary-file cleanup failed.
+
+    Args:
+        destination: Final destination that already contains audited bytes.
+        message: Human-readable cleanup context.
+    """
+
+    def __init__(self, destination: Path, message: str) -> None:
+        """Initialize the error with its published destination.
+
+        Args:
+            destination: Final destination containing the committed output.
+            message: Human-readable cleanup context.
+        """
+        if not isinstance(destination, Path) or not destination.name:
+            raise ValueError("destination must be a pathlib.Path with a filename")
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be a non-empty string")
+        self.destination = destination
+        super().__init__(message)
+
+
 def _publish_no_clobber(temp_output: Path, destination: Path) -> None:
     """Atomically publish a temporary file without replacing a destination.
 
@@ -1800,7 +1867,9 @@ def _publish_no_clobber(temp_output: Path, destination: Path) -> None:
 
     Raises:
         FileExistsError: If the destination is already occupied.
-        OSError: If publication or temporary-file cleanup fails.
+        OSError: If publication fails before the destination is committed.
+        PublicationCleanupError: If publication succeeded but temporary-file
+            cleanup failed.
         ValueError: If paths are invalid or reside in different directories.
     """
     if not isinstance(temp_output, Path) or not temp_output.is_file():
@@ -1810,7 +1879,14 @@ def _publish_no_clobber(temp_output: Path, destination: Path) -> None:
     if temp_output.parent.absolute() != destination.parent.absolute():
         raise ValueError("temp_output and destination must share a directory")
     os.link(temp_output, destination, follow_symlinks=False)
-    temp_output.unlink()
+    try:
+        temp_output.unlink()
+    except OSError as exc:
+        raise PublicationCleanupError(
+            destination,
+            f"Published {destination} but could not remove temporary output "
+            f"{temp_output}: {exc}",
+        ) from exc
 
 
 class ArchiveError(RuntimeError):
@@ -1935,6 +2011,11 @@ def _archive_no_clobber(
                 break
             except FileExistsError:
                 continue
+            except PublicationCleanupError as exc:
+                raise ArchiveError(
+                    f"Archived {source_path} to {exc.destination}, but could not "
+                    f"remove the temporary archive entry: {exc}"
+                ) from exc
 
         if published_path is None:
             raise ArchiveError(
@@ -2398,6 +2479,16 @@ def scrub_file(
         elif in_place:
             os.replace(destination_temp, input_path)
             destination_temp = None
+    except PublicationCleanupError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=exc.destination,
+            kind=OutcomeKind.FAILED,
+            reason_code="publication_cleanup_failed",
+            error_message=err_msg,
+        )
     except RenamePlanningError as exc:
         err_msg = str(exc)
         print(f"❌ Rename conflict for {_format_path_with_host(input_path)}: {err_msg}")
@@ -3042,6 +3133,11 @@ def _finalize_auto_result(
             "leaving original in place"
         )
     elif result.kind is OutcomeKind.FAILED:
+        if result.reason_code == "publication_cleanup_failed":
+            print(
+                f"⚠️ Output was published for {_format_path_with_host(file)}, but "
+                "destination staging cleanup failed; preserving the original"
+            )
         if file.exists():
             try:
                 archived_path = _archive_no_clobber(file, PROCESSED_DIR)

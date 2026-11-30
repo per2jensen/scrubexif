@@ -21,6 +21,8 @@ import pytest
 from tests._docker import mk_mounts, run_container
 from .conftest import create_fake_jpeg  # helper provided by the suite
 
+pytestmark = pytest.mark.docker
+
 
 def prepare_common_dirs(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     input_dir = tmp_path / "input"

@@ -21,6 +21,8 @@ SAMPLE_IMAGE = ASSETS_DIR / "sample_with_exif.jpg"
 SCRUBBED_NAME = SAMPLE_IMAGE.name
 IMAGE_TAG = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 
+pytestmark = pytest.mark.docker
+
 
 @pytest.fixture
 def setup_test_env(tmp_path):

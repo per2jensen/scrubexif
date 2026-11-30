@@ -25,6 +25,8 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 SAMPLE_IMAGE = ASSETS_DIR / "sample_with_exif.jpg"
 EXIFTOOL = shutil.which("exiftool")
 
+pytestmark = pytest.mark.docker
+
 
 def find_tag(tags: dict, tag: str) -> str | None:
     """Return value of tag from any known EXIF/XMP/IPTC group."""

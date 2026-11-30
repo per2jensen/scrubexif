@@ -265,7 +265,9 @@ def test_explicit_rename_overrides_paranoia_via_cli(tmp_path: Path, monkeypatch)
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("rename_format", ["%H%M", "%r0", "%n0"])
 def test_invalid_format_exits_before_scrub(
+    rename_format: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -280,7 +282,7 @@ def test_invalid_format_exits_before_scrub(
     input_dir, output_dir, _ = _setup_auto_env(tmp_path, monkeypatch)
     shutil.copy(FIXTURE_WITH_EXIF, input_dir / "photo.jpg")
 
-    exit_code = main(["--from-input", "--rename", "%H%M"])
+    exit_code = main(["--from-input", "--rename", rename_format])
     captured = capsys.readouterr()
 
     assert exit_code == 1

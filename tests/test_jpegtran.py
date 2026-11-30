@@ -19,6 +19,7 @@ Three layers of verification are used:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -115,18 +116,37 @@ def _inject_app_segment(src: Path, dst: Path, app_n: int, payload: bytes) -> Non
 # Tests: check_jpegtran()
 # ---------------------------------------------------------------------------
 
-def test_check_jpegtran_passes_when_present(monkeypatch):
+def test_check_jpegtran_passes_when_present(tmp_path: Path) -> None:
     """check_jpegtran() must not exit when jpegtran is on PATH."""
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/jpegtran" if name == "jpegtran" else None)
-    # Should complete without raising SystemExit.
-    check_jpegtran()
-
-
-def test_check_jpegtran_exits_when_missing(monkeypatch):
-    """check_jpegtran() must call sys.exit when jpegtran is absent."""
-    monkeypatch.setattr("scrubexif.scrub.shutil.which", lambda _: None)
-    with pytest.raises(SystemExit):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "jpegtran").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (bindir / "jpegtran").chmod(0o755)
+    old_path = os.environ.get("PATH")
+    os.environ["PATH"] = str(bindir)
+    try:
         check_jpegtran()
+    finally:
+        if old_path is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = old_path
+
+
+def test_check_jpegtran_exits_when_missing(tmp_path: Path) -> None:
+    """check_jpegtran() must call sys.exit when jpegtran is absent."""
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    old_path = os.environ.get("PATH")
+    os.environ["PATH"] = str(empty_bin)
+    try:
+        with pytest.raises(SystemExit):
+            check_jpegtran()
+    finally:
+        if old_path is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = old_path
 
 
 # ---------------------------------------------------------------------------
