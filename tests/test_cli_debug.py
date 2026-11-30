@@ -27,7 +27,7 @@ def test_debug_flag_enables_verbose_logging(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "resolve_state_path", lambda _cli=None: state_file)
+    monkeypatch.setenv("SCRUBEXIF_STATE", str(state_file))
 
     argv = ["scrub", "--from-input", "--dry-run", "--debug"]
     monkeypatch.setattr(sys, "argv", argv)
@@ -63,7 +63,7 @@ def test_debug_overrides_log_level(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "resolve_state_path", lambda _cli=None: state_file)
+    monkeypatch.setenv("SCRUBEXIF_STATE", str(state_file))
 
     argv = ["scrub", "--from-input", "--dry-run", "--debug", "--log-level", "warn"]
     monkeypatch.setattr(sys, "argv", argv)
