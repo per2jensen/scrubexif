@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from .__about__ import __license__, __version__
+from .context import ScrubContext, default_context
 from .jpeg_audit import (
     audit_jpeg,
     scrubbed_output_violations,
@@ -95,17 +96,6 @@ from .summary import (
 
 
 sys.stdout.reconfigure(line_buffering=True)
-
-
-# ----------------------------
-# Fixed container paths
-# ----------------------------
-
-PHOTOS_ROOT = Path("/photos")
-INPUT_DIR = PHOTOS_ROOT / "input"
-OUTPUT_DIR = PHOTOS_ROOT / "output"
-PROCESSED_DIR = PHOTOS_ROOT / "processed"
-ERRORS_DIR = PHOTOS_ROOT / "errors"
 
 
 def _unescape_mountinfo(value: str) -> str:
@@ -177,58 +167,53 @@ def _resolve_mount_source(
         return None
 
 
-SHOW_CONTAINER_PATHS = False
 
 
-def _resolve_own_host_path(path: Path) -> str:
-    """
-    Resolve *path* to its host source via its own mount entry.
+def _resolve_own_host_path(path: Path, ctx: ScrubContext | None = None) -> str:
+    """Resolve *path* to its host source via its own mount entry.
 
     Falls back to str(path) if no mount entry exists for the path.
     """
+    if ctx is None:
+        ctx = default_context()
     own_host = _resolve_mount_source(path)
     if own_host:
-        if SHOW_CONTAINER_PATHS:
+        if ctx.show_container_paths:
             return f"{path} (host: {own_host})"
         return own_host
     return str(path)
 
 
-def _format_path_with_host(path: Path) -> str:
-    """
-    Return the host-side representation of *path* for display.
-
-    If PHOTOS_ROOT has a mount entry, paths under it are rewritten to the
-    host root.  Paths outside PHOTOS_ROOT (or when PHOTOS_ROOT itself has no
-    mount) are resolved via their own mount entry.
-    """
-    host_root = _resolve_mount_source(PHOTOS_ROOT)
+def _format_path_with_host(path: Path, ctx: ScrubContext | None = None) -> str:
+    """Return the host-side representation of *path* for display."""
+    if ctx is None:
+        ctx = default_context()
+    host_root = _resolve_mount_source(ctx.photos_root)
     if not host_root:
-        return _resolve_own_host_path(path)
+        return _resolve_own_host_path(path, ctx=ctx)
     try:
-        rel = path.relative_to(PHOTOS_ROOT)
+        rel = path.relative_to(ctx.photos_root)
     except ValueError:
-        return _resolve_own_host_path(path)
+        return _resolve_own_host_path(path, ctx=ctx)
     host_path = Path(host_root) / rel
-    if SHOW_CONTAINER_PATHS:
+    if ctx.show_container_paths:
         return f"{path} (host: {host_path})"
     return str(host_path)
 
 
-def _format_relative_path_with_host(path: Path) -> str:
-    """
-    Like _format_path_with_host but shows the relative container path when
-    SHOW_CONTAINER_PATHS is True (e.g. 'input/file.jpg (host: /srv/…)').
-    """
-    host_root = _resolve_mount_source(PHOTOS_ROOT)
+def _format_relative_path_with_host(path: Path, ctx: ScrubContext | None = None) -> str:
+    """Like _format_path_with_host but shows the relative container path."""
+    if ctx is None:
+        ctx = default_context()
+    host_root = _resolve_mount_source(ctx.photos_root)
     if not host_root:
-        return _resolve_own_host_path(path)
+        return _resolve_own_host_path(path, ctx=ctx)
     try:
-        rel = path.relative_to(PHOTOS_ROOT)
+        rel = path.relative_to(ctx.photos_root)
     except ValueError:
-        return _resolve_own_host_path(path)
+        return _resolve_own_host_path(path, ctx=ctx)
     host_path = Path(host_root) / rel
-    if SHOW_CONTAINER_PATHS:
+    if ctx.show_container_paths:
         return f"{rel} (host: {host_path})"
     return str(host_path)
 
@@ -314,7 +299,7 @@ def _is_forbidden_output_create_path(path: Path) -> bool:
     return False
 
 
-def resolve_output_dir(raw: Path) -> Path:
+def resolve_output_dir(raw: Path, ctx: ScrubContext | None = None) -> Path:
     """Resolve and validate a requested output directory.
 
     Args:
@@ -327,17 +312,19 @@ def resolve_output_dir(raw: Path) -> Path:
         ControlledRunExit: If the path escapes the allowed root, is unsafe, or
             conflicts with an existing non-directory entry.
     """
+    if ctx is None:
+        ctx = default_context()
     if raw.is_absolute():
         candidate = raw
     else:
-        candidate = (PHOTOS_ROOT / raw).resolve(strict=False)
+        candidate = (ctx.photos_root / raw).resolve(strict=False)
         try:
-            candidate.relative_to(PHOTOS_ROOT)
+            candidate.relative_to(ctx.photos_root)
         except ValueError:
             _abort_run(
                 "output_path_escape",
                 ProcessingPhase.PREFLIGHT,
-                f"Output path escapes allowed root {PHOTOS_ROOT}: {raw}",
+                f"Output path escapes allowed root {ctx.photos_root}: {raw}",
                 input_path=candidate,
             )
 
@@ -366,7 +353,7 @@ def resolve_output_dir(raw: Path) -> Path:
     return candidate
 
 
-def check_dir_safety(path: Path, label: str) -> None:
+def check_dir_safety(path: Path, label: str, ctx: ScrubContext | None = None) -> None:
     """Validate that a required directory is safe and writable.
 
     Args:
@@ -379,7 +366,9 @@ def check_dir_safety(path: Path, label: str) -> None:
     Raises:
         ControlledRunExit: If the path is missing, unsafe, or not writable.
     """
-    display_path = _format_path_with_host(path)
+    if ctx is None:
+        ctx = default_context()
+    display_path = _format_path_with_host(path, ctx=ctx)
     if not path.exists():
         _abort_run(
             "required_directory_missing",
@@ -433,7 +422,7 @@ def _dirs_same(a: Path, b: Path) -> bool:
             return False
 
 
-def guard_auto_mode_dirs(on_duplicate: str) -> None:
+def guard_auto_mode_dirs(on_duplicate: str, ctx: ScrubContext | None = None) -> None:
     """Reject auto-mode directories that resolve to the same location.
 
     Args:
@@ -445,22 +434,24 @@ def guard_auto_mode_dirs(on_duplicate: str) -> None:
     Raises:
         ControlledRunExit: If directories required to be distinct overlap.
     """
+    if ctx is None:
+        ctx = default_context()
     pairs = [
-        (INPUT_DIR, "input", OUTPUT_DIR, "output"),
-        (INPUT_DIR, "input", PROCESSED_DIR, "processed"),
-        (OUTPUT_DIR, "output", PROCESSED_DIR, "processed"),
+        (ctx.input_dir, "input", ctx.output_dir, "output"),
+        (ctx.input_dir, "input", ctx.processed_dir, "processed"),
+        (ctx.output_dir, "output", ctx.processed_dir, "processed"),
     ]
     if on_duplicate == "move":
         pairs.extend([
-            (ERRORS_DIR, "errors", INPUT_DIR, "input"),
-            (ERRORS_DIR, "errors", OUTPUT_DIR, "output"),
-            (ERRORS_DIR, "errors", PROCESSED_DIR, "processed"),
+            (ctx.errors_dir, "errors", ctx.input_dir, "input"),
+            (ctx.errors_dir, "errors", ctx.output_dir, "output"),
+            (ctx.errors_dir, "errors", ctx.processed_dir, "processed"),
         ])
 
     for left, left_label, right, right_label in pairs:
         if _dirs_same(left, right):
-            left_path = _format_path_with_host(left)
-            right_path = _format_path_with_host(right)
+            left_path = _format_path_with_host(left, ctx=ctx)
+            right_path = _format_path_with_host(right, ctx=ctx)
             _abort_run(
                 "auto_directory_overlap",
                 ProcessingPhase.PREFLIGHT,
@@ -551,13 +542,15 @@ def _do_scrub_pipeline(
             icc_tmp.unlink(missing_ok=True)
 
 
-def print_tags(file: Path, label: str = ""):
+def print_tags(file: Path, label: str = "", ctx: ScrubContext | None = None):
+    if ctx is None:
+        ctx = default_context()
     try:
         result = subprocess.run(
             ["exiftool", "-a", "-G1", "-s", str(file.absolute())],   # security advice on https://exiftool.org/
             capture_output=True, text=True
         )
-        print(f"\n📸 Tags {label} {_format_path_with_host(file)}:")
+        print(f"\n📸 Tags {label} {_format_path_with_host(file, ctx=ctx)}:")
         print(result.stdout.strip())
     except Exception as e:
         print(f"❌ Failed to read tags: {e}")
@@ -600,6 +593,7 @@ def _audit_scrubbed_output(
     paranoia: bool,
     copyright_text: str | None,
     comment_text: str | None,
+    ctx: ScrubContext | None = None,
 ) -> str:
     """Validate a completed JPEG and return its SHA-256 digest.
 
@@ -616,6 +610,8 @@ def _audit_scrubbed_output(
         RuntimeError: If parsing fails or the JPEG violates its scrub policy.
         ValueError: If arguments are invalid.
     """
+    if ctx is None:
+        ctx = default_context()
     if not isinstance(output_path, Path):
         raise ValueError("output_path must be a pathlib.Path")
     try:
@@ -981,7 +977,10 @@ def scrub_file(
     rename_counter: dict[str, int] | None = None,
     planned_rename_path: Path | None = None,
     rename_destination_allocator: Callable[[Path], Path] | None = None,
+    ctx: ScrubContext | None = None,
 ) -> ScrubResult:
+    if ctx is None:
+        ctx = default_context()
     if on_duplicate is None and output_path is not None:
         raise ValueError(
             "on_duplicate may be None only for in-place/manual operation"
@@ -993,7 +992,7 @@ def scrub_file(
         raise ValueError(
             "on_duplicate must be one of: move, fail, delete, skip"
         )
-    print(f"scrub_file: input={_format_path_with_host(input_path)}, output={_format_path_with_host(output_path) if output_path else None}")
+    print(f"scrub_file: input={_format_path_with_host(input_path, ctx=ctx)}, output={_format_path_with_host(output_path, ctx=ctx) if output_path else None}")
 
     # Resolve rename stem before the scrub pipeline runs so that EXIF tags
     # (%Y, %m) are still present in the source file when exiftool reads them.
@@ -1037,7 +1036,7 @@ def scrub_file(
             )
         except RenamePlanningError as exc:
             err_msg = str(exc)
-            print(f"❌ Failed to plan rename for {_format_path_with_host(input_path)}: {err_msg}")
+            print(f"❌ Failed to plan rename for {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
             return ScrubResult(
                 input_path=input_path,
                 output_path=input_path,
@@ -1108,12 +1107,12 @@ def scrub_file(
         late_reassignments += 1
         print(
             "ℹ️ Rename destination became occupied on an active filesystem: "
-            f"{_format_path_with_host(occupied_destination)}; continuing with "
-            f"{_format_path_with_host(replacement)}"
+            f"{_format_path_with_host(occupied_destination, ctx=ctx)}; continuing with "
+            f"{_format_path_with_host(replacement, ctx=ctx)}"
         )
         return replacement
 
-    print("Output file will be:", _format_path_with_host(output_file))
+    print("Output file will be:", _format_path_with_host(output_file, ctx=ctx))
 
     while (
         rename_requested
@@ -1125,7 +1124,7 @@ def scrub_file(
             rename_stem = output_file.stem
         except RenamePlanningError as exc:
             err_msg = str(exc)
-            print(f"❌ Rename conflict for {_format_path_with_host(input_path)}: {err_msg}")
+            print(f"❌ Rename conflict for {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
             return ScrubResult(
                 input_path=input_path,
                 output_path=output_file,
@@ -1135,7 +1134,7 @@ def scrub_file(
             )
         except Exception as exc:
             err_msg = f"Late rename reassignment failed: {exc}"
-            print(f"❌ Failed to scrub {_format_path_with_host(input_path)}: {err_msg}")
+            print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
             return ScrubResult(
                 input_path=input_path,
                 output_path=output_file,
@@ -1145,7 +1144,7 @@ def scrub_file(
             )
 
     if output_file.absolute() != input_path.absolute() and output_file.is_symlink():
-        msg = f"Destination is a symlink; refusing to scrub into {_format_path_with_host(output_file)}"
+        msg = f"Destination is a symlink; refusing to scrub into {_format_path_with_host(output_file, ctx=ctx)}"
         print(f"❌ {msg}")
         return ScrubResult(
             input_path=input_path,
@@ -1166,14 +1165,14 @@ def scrub_file(
     if existing_destination:
         print(
             "⚠️ Existing destination requires privacy audit and content comparison: "
-            f"input={_format_path_with_host(input_path)}, "
-            f"output={_format_path_with_host(output_file)}"
+            f"input={_format_path_with_host(input_path, ctx=ctx)}, "
+            f"output={_format_path_with_host(output_file, ctx=ctx)}"
         )
 
         if dry_run:
             print(
                 "🔍 [dry-run] Would audit and compare existing destination: "
-                f"{_format_path_with_host(output_file)}"
+                f"{_format_path_with_host(output_file, ctx=ctx)}"
             )
             return ScrubResult(
                 input_path=input_path,
@@ -1185,14 +1184,14 @@ def scrub_file(
     # dry-run
     if dry_run:
         if show_tags_mode in {"before", "both"}:
-            print_tags(input_path, label="before")
+            print_tags(input_path, label="before", ctx=ctx)
         if show_tags_mode in {"after", "both"}:
             print("⚠️  Cannot show tags *after* scrub in dry-run mode (no scrub performed).")
         if rename_stem:
             proposed_name = rename_stem + input_path.suffix
-            print(f"🔍 Dry run: would scrub {_format_path_with_host(input_path)} → {proposed_name}")
+            print(f"🔍 Dry run: would scrub {_format_path_with_host(input_path, ctx=ctx)} → {proposed_name}")
         else:
-            print(f"🔍 Dry run: would scrub {_format_path_with_host(input_path)}")
+            print(f"🔍 Dry run: would scrub {_format_path_with_host(input_path, ctx=ctx)}")
         return ScrubResult(
             input_path=input_path,
             output_path=output_file,
@@ -1202,7 +1201,7 @@ def scrub_file(
 
     in_place = output_path is None or input_path.resolve() == output_path.resolve()
     if show_tags_mode in {"before", "both"}:
-        print_tags(input_path, label="before")
+        print_tags(input_path, label="before", ctx=ctx)
 
     destination_temp: Path | None = None
     try:
@@ -1213,14 +1212,14 @@ def scrub_file(
                     output_file,
                     paranoia,
                     copyright_text,
-                    comment_text,
+                    comment_text, ctx=ctx
                 )
             except (RuntimeError, ValueError) as exc:
                 err_msg = f"Existing output failed privacy audit: {exc}"
-                print(f"❌ {err_msg}: {_format_path_with_host(output_file)}")
+                print(f"❌ {err_msg}: {_format_path_with_host(output_file, ctx=ctx)}")
                 print(
                     "🛡️ Incoming source left untouched: "
-                    f"{_format_path_with_host(input_path)}"
+                    f"{_format_path_with_host(input_path, ctx=ctx)}"
                 )
                 return ScrubResult(
                     input_path=input_path,
@@ -1243,7 +1242,7 @@ def scrub_file(
                 staged_output,
                 paranoia,
                 copyright_text,
-                comment_text,
+                comment_text, ctx=ctx
             )
 
             if existing_digest is not None:
@@ -1255,7 +1254,7 @@ def scrub_file(
                         )
                         print(
                             f"❌ {err_msg}: "
-                            f"{_format_path_with_host(input_path)}"
+                            f"{_format_path_with_host(input_path, ctx=ctx)}"
                         )
                         return ScrubResult(
                             input_path=input_path,
@@ -1267,7 +1266,7 @@ def scrub_file(
                     if on_duplicate == "skip":
                         print(
                             "⏭️ Verified duplicate — existing output passed audit; "
-                            f"original untouched: {_format_path_with_host(input_path)}"
+                            f"original untouched: {_format_path_with_host(input_path, ctx=ctx)}"
                         )
                         return ScrubResult(
                             input_path=input_path,
@@ -1278,7 +1277,7 @@ def scrub_file(
                     if on_duplicate == "delete":
                         print(
                             "🗑️ Verified duplicate — deleting explicitly configured source: "
-                            f"{_format_path_with_host(input_path)}"
+                            f"{_format_path_with_host(input_path, ctx=ctx)}"
                         )
                         try:
                             input_path.unlink()
@@ -1303,7 +1302,7 @@ def scrub_file(
                         )
                     if on_duplicate == "move":
                         try:
-                            target = _archive_no_clobber(input_path, ERRORS_DIR)
+                            target = _archive_no_clobber(input_path, ctx.errors_dir)
                         except (ArchiveError, ValueError) as exc:
                             err_msg = f"Verified duplicate could not be moved safely: {exc}"
                             print(f"❌ {err_msg}")
@@ -1316,7 +1315,7 @@ def scrub_file(
                             )
                         print(
                             "📦 Verified duplicate moved to: "
-                            f"{_format_path_with_host(target)}"
+                            f"{_format_path_with_host(target, ctx=ctx)}"
                         )
                         return ScrubResult(
                             input_path=input_path,
@@ -1329,7 +1328,7 @@ def scrub_file(
 
                 if on_duplicate == "move":
                     try:
-                        target = _archive_no_clobber(input_path, ERRORS_DIR)
+                        target = _archive_no_clobber(input_path, ctx.errors_dir)
                     except (ArchiveError, ValueError) as exc:
                         err_msg = f"Collision source could not be moved safely: {exc}"
                         print(f"❌ {err_msg}")
@@ -1342,10 +1341,10 @@ def scrub_file(
                         )
                     err_msg = (
                         "Same filename has different content; incoming original moved "
-                        f"to {_format_path_with_host(target)}"
+                        f"to {_format_path_with_host(target, ctx=ctx)}"
                     )
                     print(
-                        f"❌ Collision, not a duplicate: {_format_path_with_host(output_file)}"
+                        f"❌ Collision, not a duplicate: {_format_path_with_host(output_file, ctx=ctx)}"
                     )
                     print(f"📦 {err_msg}")
                     return ScrubResult(
@@ -1359,7 +1358,7 @@ def scrub_file(
 
                 err_msg = "Same filename has different content; original left untouched"
                 print(
-                    f"❌ Collision, not a duplicate: {_format_path_with_host(output_file)}"
+                    f"❌ Collision, not a duplicate: {_format_path_with_host(output_file, ctx=ctx)}"
                 )
                 return ScrubResult(
                     input_path=input_path,
@@ -1392,7 +1391,7 @@ def scrub_file(
             destination_temp = None
     except PublicationCleanupError as exc:
         err_msg = str(exc)
-        print(f"❌ Failed to scrub {_format_path_with_host(input_path)}: {err_msg}")
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
         return ScrubResult(
             input_path=input_path,
             output_path=exc.destination,
@@ -1402,7 +1401,7 @@ def scrub_file(
         )
     except RenamePlanningError as exc:
         err_msg = str(exc)
-        print(f"❌ Rename conflict for {_format_path_with_host(input_path)}: {err_msg}")
+        print(f"❌ Rename conflict for {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
         return ScrubResult(
             input_path=input_path,
             output_path=output_file,
@@ -1412,7 +1411,7 @@ def scrub_file(
         )
     except FileExistsError:
         err_msg = "Destination appeared during scrub; refusing to overwrite"
-        print(f"❌ Failed to scrub {_format_path_with_host(input_path)}: {err_msg}")
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
         return ScrubResult(
             input_path=input_path,
             output_path=output_file,
@@ -1426,7 +1425,7 @@ def scrub_file(
         )
     except Exception as exc:
         err_msg = str(exc)
-        print(f"❌ Failed to scrub {_format_path_with_host(input_path)}: {err_msg}")
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
         return ScrubResult(
             input_path=input_path,
             output_path=output_file,
@@ -1446,10 +1445,10 @@ def scrub_file(
                 )
 
     if show_tags_mode in {"after", "both"}:
-        print_tags(output_file, label="after")
+        print_tags(output_file, label="after", ctx=ctx)
 
     def display_path(path: Path) -> str:
-        return _format_relative_path_with_host(path)
+        return _format_relative_path_with_host(path, ctx=ctx)
 
     print(f"✅ Saved scrubbed file to {display_path(output_file)}")
 
@@ -1480,7 +1479,7 @@ def scrub_file(
                 reason_code="source_deletion_failed",
                 error_message=err_msg,
             )
-        print(f"🗑️ Deleted original: {_format_path_with_host(input_path)}")
+        print(f"🗑️ Deleted original: {_format_path_with_host(input_path, ctx=ctx)}")
 
     return ScrubResult(
         input_path=input_path,
@@ -1679,6 +1678,7 @@ def _discover_inputs(
     exclude_pipeline_paths: bool,
     max_files: int | None,
     skip_reason_for_jpeg: Callable[[Path], str | None] | None = None,
+    ctx: ScrubContext | None = None,
 ) -> list[DiscoveredInput]:
     """Build one bounded, classified inventory for an operational mode.
 
@@ -1701,6 +1701,8 @@ def _discover_inputs(
     Raises:
         ValueError: If an argument or skip reason is invalid.
     """
+    if ctx is None:
+        ctx = default_context()
     if not isinstance(recursive, bool):
         raise ValueError("recursive must be a boolean")
     if not isinstance(exclude_pipeline_paths, bool):
@@ -1722,7 +1724,7 @@ def _discover_inputs(
     admitted_count = 0
 
     for candidate in _iter_scope_regular_paths(input_paths, recursive):
-        if exclude_pipeline_paths and _is_pipeline_path(candidate):
+        if exclude_pipeline_paths and _is_pipeline_path(candidate, ctx=ctx):
             continue
         try:
             file_stat = candidate.stat(follow_symlinks=False)
@@ -1733,7 +1735,7 @@ def _discover_inputs(
         if stat.S_ISLNK(file_stat.st_mode) or not stat.S_ISREG(file_stat.st_mode):
             log.debug("Skipping non-regular discovery path: %s", candidate)
             continue
-        if exclude_pipeline_paths and _is_pipeline_path(resolved):
+        if exclude_pipeline_paths and _is_pipeline_path(resolved, ctx=ctx):
             continue
         if path_key in seen_paths:
             continue
@@ -1812,9 +1814,7 @@ def _record_discovery_outcomes(
     return admitted
 
 
-def _discovery_revalidation_failure(
-    entry: DiscoveredInput,
-) -> FileOutcome | None:
+def _discovery_revalidation_failure(entry: DiscoveredInput, ctx: ScrubContext | None = None) -> FileOutcome | None:
     """Revalidate one admitted input immediately before using its bytes.
 
     Args:
@@ -1826,6 +1826,8 @@ def _discovery_revalidation_failure(
     Raises:
         ValueError: If entry is invalid or was not admitted.
     """
+    if ctx is None:
+        ctx = default_context()
     if not isinstance(entry, DiscoveredInput):
         raise ValueError("entry must be a DiscoveredInput")
     if not entry.admitted:
@@ -1859,10 +1861,7 @@ def _discovery_revalidation_failure(
     )
 
 
-def _revalidate_or_record(
-    summary: ScrubSummary,
-    entry: DiscoveredInput,
-) -> bool:
+def _revalidate_or_record(summary: ScrubSummary, entry: DiscoveredInput, ctx: ScrubContext | None = None) -> bool:
     """Record a discovery-race failure or approve the entry for processing.
 
     Args:
@@ -1872,18 +1871,17 @@ def _revalidate_or_record(
     Returns:
         True only when the original discovered file is still safe to process.
     """
-    failure = _discovery_revalidation_failure(entry)
+    if ctx is None:
+        ctx = default_context()
+    failure = _discovery_revalidation_failure(entry, ctx=ctx)
     if failure is None:
         return True
-    print(f"❌ {failure.diagnostic}: {_format_path_with_host(entry.path)}")
+    print(f"❌ {failure.diagnostic}: {_format_path_with_host(entry.path, ctx=ctx)}")
     summary.record(failure)
     return False
 
 
-def _iter_revalidated_paths(
-    summary: ScrubSummary,
-    entries: Iterable[DiscoveredInput],
-) -> Iterator[Path]:
+def _iter_revalidated_paths(summary: ScrubSummary, entries: Iterable[DiscoveredInput], ctx: ScrubContext | None = None) -> Iterator[Path]:
     """Yield admitted paths that still match their discovery observations.
 
     Args:
@@ -1893,8 +1891,10 @@ def _iter_revalidated_paths(
     Yields:
         Paths approved for planning or immediate processing.
     """
+    if ctx is None:
+        ctx = default_context()
     for entry in entries:
-        if _revalidate_or_record(summary, entry):
+        if _revalidate_or_record(summary, entry, ctx=ctx):
             yield entry.path
 
 
@@ -1944,6 +1944,7 @@ def _finalize_auto_result(
     summary: ScrubSummary,
     delete_original: bool,
     state: dict[str, dict[str, float | int]],
+    ctx: ScrubContext | None = None,
 ) -> None:
     """Update auto-mode state and move a processed or failed source.
 
@@ -1957,6 +1958,8 @@ def _finalize_auto_result(
     Returns:
         None.
     """
+    if ctx is None:
+        ctx = default_context()
     outcome = _scrub_result_to_file_outcome(result)
 
     if result.kind is OutcomeKind.SCRUBBED:
@@ -1967,10 +1970,10 @@ def _finalize_auto_result(
             )
         else:
             try:
-                archived_path = _archive_no_clobber(file, PROCESSED_DIR)
+                archived_path = _archive_no_clobber(file, ctx.processed_dir)
             except (ArchiveError, ValueError) as exc:
                 diagnostic = (
-                    f"Scrub succeeded for {_format_path_with_host(file)}, but the "
+                    f"Scrub succeeded for {_format_path_with_host(file, ctx=ctx)}, but the "
                     f"original could not be archived safely: {exc}"
                 )
                 print(f"❌ {diagnostic}")
@@ -1992,36 +1995,36 @@ def _finalize_auto_result(
                     SourceDisposition.MOVED,
                 )
                 print(
-                    f"📦 Moved original to {_format_path_with_host(archived_path)}"
+                    f"📦 Moved original to {_format_path_with_host(archived_path, ctx=ctx)}"
                 )
     elif result.reason_code in {
         "renamed_source_removal_failed",
         "source_deletion_failed",
     }:
         print(
-            f"⚠️ Scrub output was created for {_format_path_with_host(file)}, "
+            f"⚠️ Scrub output was created for {_format_path_with_host(file, ctx=ctx)}, "
             "but source post-processing failed; leaving the source in place"
         )
     elif result.reason_code == "existing_output_unsafe":
         print(
-            f"🛡️ Existing output is unsafe for {_format_path_with_host(file)}; "
+            f"🛡️ Existing output is unsafe for {_format_path_with_host(file, ctx=ctx)}; "
             "leaving the incoming source in place"
         )
     elif result.reason_code == "destination_collision":
         if result.duplicate_path is not None:
             print(
-                f"⚠️ Filename collision for {_format_path_with_host(file)}; "
+                f"⚠️ Filename collision for {_format_path_with_host(file, ctx=ctx)}; "
                 f"incoming original preserved at "
-                f"{_format_path_with_host(result.duplicate_path)}"
+                f"{_format_path_with_host(result.duplicate_path, ctx=ctx)}"
             )
         else:
             print(
-                f"⚠️ Filename collision for {_format_path_with_host(file)}; "
+                f"⚠️ Filename collision for {_format_path_with_host(file, ctx=ctx)}; "
                 "leaving the incoming source in place"
             )
     elif result.reason_code == "duplicate_policy_rejected":
         print(
-            f"🛡️ Verified duplicate rejected for {_format_path_with_host(file)}; "
+            f"🛡️ Verified duplicate rejected for {_format_path_with_host(file, ctx=ctx)}; "
             "leaving the incoming source in place"
         )
     elif result.reason_code in {
@@ -2030,7 +2033,7 @@ def _finalize_auto_result(
     }:
         print(
             f"🛡️ Verified duplicate disposition failed for "
-            f"{_format_path_with_host(file)}; leaving the incoming source in place"
+            f"{_format_path_with_host(file, ctx=ctx)}; leaving the incoming source in place"
         )
     elif result.reason_code in {
         "rename_destination_appeared",
@@ -2040,21 +2043,21 @@ def _finalize_auto_result(
         "rename_publication_conflict",
     }:
         print(
-            f"⚠️ Rename destination conflict for {_format_path_with_host(file)}; "
+            f"⚠️ Rename destination conflict for {_format_path_with_host(file, ctx=ctx)}; "
             "leaving original in place"
         )
     elif result.kind is OutcomeKind.FAILED:
         if result.reason_code == "publication_cleanup_failed":
             print(
-                f"⚠️ Output was published for {_format_path_with_host(file)}, but "
+                f"⚠️ Output was published for {_format_path_with_host(file, ctx=ctx)}, but "
                 "destination staging cleanup failed; preserving the original"
             )
         if file.exists():
             try:
-                archived_path = _archive_no_clobber(file, PROCESSED_DIR)
+                archived_path = _archive_no_clobber(file, ctx.processed_dir)
             except (ArchiveError, ValueError) as exc:
                 print(
-                    f"⚠️ Scrub failed for {_format_path_with_host(file)} and the "
+                    f"⚠️ Scrub failed for {_format_path_with_host(file, ctx=ctx)} and the "
                     f"original could not be archived safely; leaving it in place: {exc}"
                 )
             else:
@@ -2063,8 +2066,8 @@ def _finalize_auto_result(
                     SourceDisposition.MOVED,
                 )
                 print(
-                    f"⚠️ Scrub failed for {_format_path_with_host(file)}; "
-                    f"moved original to {_format_path_with_host(archived_path)} "
+                    f"⚠️ Scrub failed for {_format_path_with_host(file, ctx=ctx)}; "
+                    f"moved original to {_format_path_with_host(archived_path, ctx=ctx)} "
                     "for inspection"
                 )
         else:
@@ -2074,7 +2077,7 @@ def _finalize_auto_result(
             )
             print(
                 f"⚠️ Scrub failed and source already missing: "
-                f"{_format_path_with_host(file)}"
+                f"{_format_path_with_host(file, ctx=ctx)}"
             )
 
     summary.record(outcome)
@@ -2084,6 +2087,7 @@ def _finalize_auto_result(
 def auto_scrub(
     summary: ScrubSummary,
     state_store: StateStore | None = None,
+    ctx: ScrubContext | None = None,
     dry_run: bool = False,
     delete_original: bool = False,
     show_tags_mode: str | None = None,
@@ -2123,25 +2127,27 @@ def auto_scrub(
         SystemExit: If safety validation or rename planning fails.
         ValueError: If a discovery or processing argument is invalid.
     """
+    if ctx is None:
+        ctx = default_context()
     store = state_store if state_store is not None else StateStore(None)
-    print(f"🚀 Auto mode: Scrubbing JPEGs in {_format_path_with_host(INPUT_DIR)}")
-    print(f"📁 Output directory: {_format_path_with_host(OUTPUT_DIR)}")
-    print(f"📁 Processed directory: {_format_path_with_host(PROCESSED_DIR)}")
+    print(f"🚀 Auto mode: Scrubbing JPEGs in {_format_path_with_host(ctx.input_dir, ctx=ctx)}")
+    print(f"📁 Output directory: {_format_path_with_host(ctx.output_dir, ctx=ctx)}")
+    print(f"📁 Processed directory: {_format_path_with_host(ctx.processed_dir, ctx=ctx)}")
     if on_duplicate == "move":
-        print(f"📁 Errors directory: {_format_path_with_host(ERRORS_DIR)}")
+        print(f"📁 Errors directory: {_format_path_with_host(ctx.errors_dir, ctx=ctx)}")
     print(f"⏳ Stability threshold: {stable_seconds}s")
     if store.path is None:
         print("ℹ️ Stability state: mtime-only (no writable state file)")
 
     # Safety
-    check_dir_safety(INPUT_DIR, "Input")
-    check_dir_safety(OUTPUT_DIR, "Output")
-    check_dir_safety(PROCESSED_DIR, "Processed")
+    check_dir_safety(ctx.input_dir, "Input", ctx=ctx)
+    check_dir_safety(ctx.output_dir, "Output", ctx=ctx)
+    check_dir_safety(ctx.processed_dir, "Processed", ctx=ctx)
 
     if log.isEnabledFor(logging.DEBUG):
         log.debug(
             "Auto mode directories: input=%s output=%s processed=%s errors=%s",
-            INPUT_DIR, OUTPUT_DIR, PROCESSED_DIR, ERRORS_DIR
+            ctx.input_dir, ctx.output_dir, ctx.processed_dir, ctx.errors_dir
         )
 
     state = store.load()
@@ -2163,11 +2169,11 @@ def auto_scrub(
         return None
 
     discovered = _discover_inputs(
-        [INPUT_DIR],
+        [ctx.input_dir],
         recursive=False,
         exclude_pipeline_paths=False,
         max_files=max_files,
-        skip_reason_for_jpeg=auto_skip_reason,
+        skip_reason_for_jpeg=auto_skip_reason, ctx=ctx
     )
     admitted = _record_discovery_outcomes(summary, discovered)
     skipped_temp = 0
@@ -2191,12 +2197,12 @@ def auto_scrub(
     if rename_format is not None:
         counter = rename_counter if rename_counter is not None else {"n": 0}
         limits = rename_plan_limits or RenamePlanLimits()
-        source_paths = _iter_revalidated_paths(summary, admitted)
+        source_paths = _iter_revalidated_paths(summary, admitted, ctx=ctx)
         admitted_by_path = {entry.path: entry for entry in admitted}
         with _build_rename_plan_or_exit(
             source_paths,
             rename_format,
-            OUTPUT_DIR,
+            ctx.output_dir,
             counter,
             limits,
         ) as rename_plan:
@@ -2212,8 +2218,8 @@ def auto_scrub(
                 return summary
 
             if not dry_run:
-                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-                PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+                ctx.output_dir.mkdir(parents=True, exist_ok=True)
+                ctx.processed_dir.mkdir(parents=True, exist_ok=True)
 
             for entry in rename_plan:
                 discovered_entry = admitted_by_path.get(entry.source_path)
@@ -2222,19 +2228,19 @@ def auto_scrub(
                         f"Rename plan returned an undiscovered source: "
                         f"{entry.source_path}"
                     )
-                if not _revalidate_or_record(summary, discovered_entry):
+                if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if dry_run:
                     if show_tags_mode in {"before", "both"}:
-                        print_tags(entry.source_path, label="before")
+                        print_tags(entry.source_path, label="before", ctx=ctx)
                     if show_tags_mode in {"after", "both"}:
                         print(
                             "⚠️ Cannot show tags *after* scrub in dry-run mode "
                             "(no scrub performed)."
                         )
                     print(
-                        f"🔍 Would scrub: {_format_path_with_host(entry.source_path)} "
-                        f"→ {_format_path_with_host(entry.destination_path)}"
+                        f"🔍 Would scrub: {_format_path_with_host(entry.source_path, ctx=ctx)} "
+                        f"→ {_format_path_with_host(entry.destination_path, ctx=ctx)}"
                     )
                     summary.record(
                         _planned_outcome(
@@ -2246,7 +2252,7 @@ def auto_scrub(
 
                 result = scrub_file(
                     entry.source_path,
-                    OUTPUT_DIR,
+                    ctx.output_dir,
                     delete_original=delete_original,
                     show_tags_mode=show_tags_mode,
                     paranoia=paranoia,
@@ -2257,14 +2263,14 @@ def auto_scrub(
                     rename_destination_allocator=partial(
                         rename_plan.reassign_destination,
                         entry.entry_id,
-                    ),
+                    ), ctx=ctx
                 )
                 _finalize_auto_result(
                     entry.source_path,
                     result,
                     summary,
                     delete_original,
-                    state,
+                    state, ctx=ctx
                 )
 
         store.save(state)
@@ -2278,25 +2284,25 @@ def auto_scrub(
         store.save(state)
         return summary
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    ctx.processed_dir.mkdir(parents=True, exist_ok=True)
 
     for discovered_entry in admitted:
-        if not _revalidate_or_record(summary, discovered_entry):
+        if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         file = discovered_entry.path
         if dry_run:
             if show_tags_mode in {"before", "both"}:
-                print_tags(file, label="before")
+                print_tags(file, label="before", ctx=ctx)
             if show_tags_mode in {"after", "both"}:
                 print("⚠️  Cannot show tags *after* scrub in dry-run mode (no scrub performed).")
-            print(f"🔍 Would scrub: {_format_path_with_host(file)}")
-            summary.record(_planned_outcome(file, OUTPUT_DIR / file.name))
+            print(f"🔍 Would scrub: {_format_path_with_host(file, ctx=ctx)}")
+            summary.record(_planned_outcome(file, ctx.output_dir / file.name))
             continue
 
         result = scrub_file(
             file,
-            OUTPUT_DIR,
+            ctx.output_dir,
             delete_original=delete_original,
             show_tags_mode=show_tags_mode,
             paranoia=paranoia,
@@ -2304,16 +2310,16 @@ def auto_scrub(
             copyright_text=copyright_text,
             comment_text=comment_text,
             rename_format=rename_format,
-            rename_counter=rename_counter,
+            rename_counter=rename_counter, ctx=ctx
         )
 
-        _finalize_auto_result(file, result, summary, delete_original, state)
+        _finalize_auto_result(file, result, summary, delete_original, state, ctx=ctx)
 
     store.save(state)
     return summary
 
 
-def _is_pipeline_path(path: Path) -> bool:
+def _is_pipeline_path(path: Path, ctx: ScrubContext | None = None) -> bool:
     """Check whether a source belongs to an internal pipeline directory.
 
     Args:
@@ -2322,7 +2328,9 @@ def _is_pipeline_path(path: Path) -> bool:
     Returns:
         True when the path is inside input, output, processed, or errors.
     """
-    for special in (INPUT_DIR, OUTPUT_DIR, PROCESSED_DIR, ERRORS_DIR):
+    if ctx is None:
+        ctx = default_context()
+    for special in (ctx.input_dir, ctx.output_dir, ctx.processed_dir, ctx.errors_dir):
         try:
             path.relative_to(special)
             return True
@@ -2333,6 +2341,7 @@ def _is_pipeline_path(path: Path) -> bool:
 
 def simple_scrub(
     summary: ScrubSummary,
+    ctx: ScrubContext | None = None,
     recursive: bool = False,
     dry_run: bool = False,
     show_tags_mode: str | None = None,
@@ -2376,10 +2385,12 @@ def simple_scrub(
         SystemExit: If directory safety validation or rename planning fails.
         ValueError: If a discovery or processing argument is invalid.
     """
+    if ctx is None:
+        ctx = default_context()
     if not isinstance(preview, bool):
         raise ValueError("preview must be a boolean")
 
-    host_root = _resolve_mount_source(PHOTOS_ROOT)
+    host_root = _resolve_mount_source(ctx.photos_root)
     if explicit_files is not None:
         operation = "Previewing" if preview else "Scrubbing"
         print(
@@ -2390,47 +2401,47 @@ def simple_scrub(
         operation = "Previewing" if preview else "Scrubbing"
         print(
             f"🚀 Default safe mode: {operation} JPEGs in "
-            f"{_format_path_with_host(PHOTOS_ROOT)}"
+            f"{_format_path_with_host(ctx.photos_root, ctx=ctx)}"
         )
     output_label = "Planned output directory" if preview else "Output directory"
-    print(f"📁 {output_label}: {_format_path_with_host(OUTPUT_DIR)}")
+    print(f"📁 {output_label}: {_format_path_with_host(ctx.output_dir, ctx=ctx)}")
 
     # Safety: /photos must exist and be usable
-    check_dir_safety(PHOTOS_ROOT, "Photos root")
+    check_dir_safety(ctx.photos_root, "Photos root", ctx=ctx)
 
     if not preview:
-        if OUTPUT_DIR.exists():
+        if ctx.output_dir.exists():
             if not output_explicit:
                 _abort_run(
                     "unexpected_existing_output_directory",
                     ProcessingPhase.PREFLIGHT,
                     "Output directory already exists: "
-                    f"{_format_path_with_host(OUTPUT_DIR)}. Refusing to run in "
+                    f"{_format_path_with_host(ctx.output_dir, ctx=ctx)}. Refusing to run in "
                     "default safe mode; remove it or use "
                     "--clean-inline/--from-input.",
-                    input_path=OUTPUT_DIR,
+                    input_path=ctx.output_dir,
                 )
             # output_explicit=True: user passed -o, pre-existing directory is intentional
         else:
             try:
-                OUTPUT_DIR.mkdir(parents=True, exist_ok=False)
+                ctx.output_dir.mkdir(parents=True, exist_ok=False)
             except OSError as exc:
                 _abort_run(
                     "output_directory_create_failed",
                     ProcessingPhase.PREFLIGHT,
                     "Failed to create output directory "
-                    f"{_format_path_with_host(OUTPUT_DIR)}: {exc}",
-                    input_path=OUTPUT_DIR,
+                    f"{_format_path_with_host(ctx.output_dir, ctx=ctx)}: {exc}",
+                    input_path=ctx.output_dir,
                 )
 
-        check_dir_safety(OUTPUT_DIR, "Output")
+        check_dir_safety(ctx.output_dir, "Output", ctx=ctx)
 
-    discovery_roots = explicit_files if explicit_files is not None else [PHOTOS_ROOT]
+    discovery_roots = explicit_files if explicit_files is not None else [ctx.photos_root]
     discovered = _discover_inputs(
         discovery_roots,
         recursive=recursive,
         exclude_pipeline_paths=True,
-        max_files=max_files,
+        max_files=max_files, ctx=ctx
     )
     admitted = _record_discovery_outcomes(summary, discovered)
     admitted_by_path = {entry.path: entry for entry in admitted}
@@ -2448,11 +2459,11 @@ def simple_scrub(
     if rename_format is not None:
         counter = rename_counter if rename_counter is not None else {"n": 0}
         limits = rename_plan_limits or RenamePlanLimits()
-        source_paths = _iter_revalidated_paths(summary, admitted)
+        source_paths = _iter_revalidated_paths(summary, admitted, ctx=ctx)
         with _build_rename_plan_or_exit(
             source_paths,
             rename_format,
-            OUTPUT_DIR,
+            ctx.output_dir,
             counter,
             limits,
         ) as rename_plan:
@@ -2467,13 +2478,13 @@ def simple_scrub(
                         f"Rename plan returned an undiscovered source: "
                         f"{entry.source_path}"
                     )
-                if not _revalidate_or_record(summary, discovered_entry):
+                if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if preview:
                     print(
                         f"🔍 [default] Would scrub: "
-                        f"{_format_path_with_host(entry.source_path)} "
-                        f"→ {_format_path_with_host(entry.destination_path)}"
+                        f"{_format_path_with_host(entry.source_path, ctx=ctx)} "
+                        f"→ {_format_path_with_host(entry.destination_path, ctx=ctx)}"
                     )
                     summary.record(
                         _preview_scrub(
@@ -2482,13 +2493,13 @@ def simple_scrub(
                             paranoia,
                             copyright_text,
                             comment_text,
-                            intended_output_path=entry.destination_path,
+                            intended_output_path=entry.destination_path, ctx=ctx
                         )
                     )
                     continue
                 if dry_run:
                     if show_tags_mode in {"before", "both"}:
-                        print_tags(entry.source_path, label="before")
+                        print_tags(entry.source_path, label="before", ctx=ctx)
                     if show_tags_mode in {"after", "both"}:
                         print(
                             "⚠️ Cannot show tags *after* scrub in dry-run mode "
@@ -2496,8 +2507,8 @@ def simple_scrub(
                         )
                     print(
                         f"🔍 [default] Would scrub: "
-                        f"{_format_path_with_host(entry.source_path)} "
-                        f"→ {_format_path_with_host(entry.destination_path)}"
+                        f"{_format_path_with_host(entry.source_path, ctx=ctx)} "
+                        f"→ {_format_path_with_host(entry.destination_path, ctx=ctx)}"
                     )
                     summary.record(
                         _planned_outcome(
@@ -2509,7 +2520,7 @@ def simple_scrub(
 
                 result = scrub_file(
                     entry.source_path,
-                    output_path=OUTPUT_DIR,
+                    output_path=ctx.output_dir,
                     delete_original=False,
                     dry_run=False,
                     show_tags_mode=show_tags_mode,
@@ -2521,7 +2532,7 @@ def simple_scrub(
                     rename_destination_allocator=partial(
                         rename_plan.reassign_destination,
                         entry.entry_id,
-                    ),
+                    ), ctx=ctx
                 )
                 summary.update(result)
         return summary
@@ -2531,15 +2542,15 @@ def simple_scrub(
         return summary
 
     for discovered_entry in admitted:
-        if not _revalidate_or_record(summary, discovered_entry):
+        if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         f = discovered_entry.path
-        dst = OUTPUT_DIR / f.name
+        dst = ctx.output_dir / f.name
 
         if preview:
             print(
-                f"🔍 [default] Would scrub: {_format_path_with_host(f)} "
-                f"→ {_format_path_with_host(dst)}"
+                f"🔍 [default] Would scrub: {_format_path_with_host(f, ctx=ctx)} "
+                f"→ {_format_path_with_host(dst, ctx=ctx)}"
             )
             summary.record(
                 _preview_scrub(
@@ -2548,23 +2559,23 @@ def simple_scrub(
                     paranoia,
                     copyright_text,
                     comment_text,
-                    intended_output_path=dst,
+                    intended_output_path=dst, ctx=ctx
                 )
             )
             continue
 
         if dry_run:
             if show_tags_mode in {"before", "both"}:
-                print_tags(f, label="before")
+                print_tags(f, label="before", ctx=ctx)
             if show_tags_mode in {"after", "both"}:
                 print("⚠️  Cannot show tags *after* scrub in dry-run mode (no scrub performed).")
-            print(f"🔍 [default] Would scrub: {_format_path_with_host(f)} -> {_format_path_with_host(dst)}")
+            print(f"🔍 [default] Would scrub: {_format_path_with_host(f, ctx=ctx)} -> {_format_path_with_host(dst, ctx=ctx)}")
             summary.record(_planned_outcome(f, dst))
             continue
 
         result = scrub_file(
             f,
-            output_path=OUTPUT_DIR,
+            output_path=ctx.output_dir,
             delete_original=False,
             dry_run=False,
             show_tags_mode=show_tags_mode,
@@ -2573,19 +2584,21 @@ def simple_scrub(
             copyright_text=copyright_text,
             comment_text=comment_text,
             rename_format=rename_format,
-            rename_counter=rename_counter,
+            rename_counter=rename_counter, ctx=ctx
         )
         summary.update(result)
 
     return summary
 
 
-def resolve_cli_path(raw: Path) -> Path:
+def resolve_cli_path(raw: Path, ctx: ScrubContext | None = None) -> Path:
     """
     Convert user-supplied CLI paths into absolute paths under /photos.
     Reject anything that escapes the allowed root to avoid clobbering arbitrary files.
     """
-    candidate = raw if raw.is_absolute() else PHOTOS_ROOT / raw
+    if ctx is None:
+        ctx = default_context()
+    candidate = raw if raw.is_absolute() else ctx.photos_root / raw
     if candidate.is_symlink():
         _abort_run(
             "input_path_symlink",
@@ -2611,12 +2624,12 @@ def resolve_cli_path(raw: Path) -> Path:
         )
 
     try:
-        resolved.relative_to(PHOTOS_ROOT)
+        resolved.relative_to(ctx.photos_root)
     except ValueError:
         _abort_run(
             "input_path_escape",
             ProcessingPhase.PREFLIGHT,
-            f"Path escapes allowed root {PHOTOS_ROOT}: {raw}",
+            f"Path escapes allowed root {ctx.photos_root}: {raw}",
             input_path=resolved,
         )
     return resolved
@@ -2629,6 +2642,7 @@ def _preview_scrub(
     copyright_text: str | None,
     comment_text: str | None,
     intended_output_path: Path | None = None,
+    ctx: ScrubContext | None = None,
 ) -> FileOutcome:
     """Scrub a disposable copy and display its resulting metadata.
 
@@ -2643,6 +2657,8 @@ def _preview_scrub(
     Returns:
         Validated preview success or failure outcome.
     """
+    if ctx is None:
+        ctx = default_context()
     preview_fd, preview_tmp_str = tempfile.mkstemp(suffix=source_path.suffix)
     os.close(preview_fd)
     preview_input = Path(preview_tmp_str)
@@ -2664,12 +2680,12 @@ def _preview_scrub(
             preview_output,
             paranoia,
             copyright_text,
-            comment_text,
+            comment_text, ctx=ctx
         )
         if show_tags_mode in {"before", "both"}:
-            print_tags(source_path, label="before")
+            print_tags(source_path, label="before", ctx=ctx)
         if show_tags_mode in {"after", "both"}:
-            print_tags(preview_output, label="after")
+            print_tags(preview_output, label="after", ctx=ctx)
         succeeded = True
     except (OSError, RuntimeError, ValueError) as exc:
         diagnostic = f"Preview scrub failed: {exc}"
@@ -2681,7 +2697,7 @@ def _preview_scrub(
 
     if succeeded:
         print(
-            f"📊 Preview complete for {_format_path_with_host(source_path)} "
+            f"📊 Preview complete for {_format_path_with_host(source_path, ctx=ctx)} "
             "— original file was not modified."
         )
         return FileOutcome(
@@ -2707,6 +2723,7 @@ def manual_scrub(
     files: list[Path],
     summary: ScrubSummary,
     recursive: bool,
+    ctx: ScrubContext | None = None,
     dry_run: bool = False,
     show_tags_mode: str | None = None,
     paranoia: bool = True,
@@ -2742,6 +2759,8 @@ def manual_scrub(
         SystemExit: If rename planning fails.
         ValueError: If a discovery or processing argument is invalid.
     """
+    if ctx is None:
+        ctx = default_context()
     if not isinstance(preview, bool):
         raise ValueError("preview must be a boolean")
 
@@ -2753,7 +2772,7 @@ def manual_scrub(
         files,
         recursive=recursive,
         exclude_pipeline_paths=False,
-        max_files=max_files,
+        max_files=max_files, ctx=ctx
     )
     admitted = _record_discovery_outcomes(summary, discovered)
     admitted_by_path = {entry.path: entry for entry in admitted}
@@ -2768,7 +2787,7 @@ def manual_scrub(
     if rename_format is not None:
         counter = rename_counter if rename_counter is not None else {"n": 0}
         limits = rename_plan_limits or RenamePlanLimits()
-        source_paths = _iter_revalidated_paths(summary, admitted)
+        source_paths = _iter_revalidated_paths(summary, admitted, ctx=ctx)
         with _build_rename_plan_or_exit(
             source_paths,
             rename_format,
@@ -2788,11 +2807,11 @@ def manual_scrub(
                         f"{entry.source_path}"
                     )
                 source_path = entry.source_path
-                if not _revalidate_or_record(summary, discovered_entry):
+                if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if preview:
                     print(
-                        f"🔍 Would scrub: {_format_path_with_host(source_path)} "
+                        f"🔍 Would scrub: {_format_path_with_host(source_path, ctx=ctx)} "
                         f"→ {entry.destination_path.name}"
                     )
                     summary.record(
@@ -2802,20 +2821,20 @@ def manual_scrub(
                             paranoia,
                             copyright_text,
                             comment_text,
-                            intended_output_path=entry.destination_path,
+                            intended_output_path=entry.destination_path, ctx=ctx
                         )
                     )
                     continue
                 if dry_run:
                     if show_tags_mode in {"before", "both"}:
-                        print_tags(source_path, label="before")
+                        print_tags(source_path, label="before", ctx=ctx)
                     if show_tags_mode in {"after", "both"}:
                         print(
                             "⚠️ Cannot show tags *after* scrub in dry-run mode "
                             "(no scrub performed)."
                         )
                     print(
-                        f"🔍 Would scrub: {_format_path_with_host(source_path)} "
+                        f"🔍 Would scrub: {_format_path_with_host(source_path, ctx=ctx)} "
                         f"→ {entry.destination_path.name}"
                     )
                     summary.record(
@@ -2837,7 +2856,7 @@ def manual_scrub(
                     rename_destination_allocator=partial(
                         rename_plan.reassign_destination,
                         entry.entry_id,
-                    ),
+                    ), ctx=ctx
                 )
                 summary.update(result)
         return summary
@@ -2847,11 +2866,11 @@ def manual_scrub(
         return summary
 
     for discovered_entry in admitted:
-        if not _revalidate_or_record(summary, discovered_entry):
+        if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         f = discovered_entry.path
         if preview:
-            print(f"🔍 Would scrub: {_format_path_with_host(f)}")
+            print(f"🔍 Would scrub: {_format_path_with_host(f, ctx=ctx)}")
             summary.record(
                 _preview_scrub(
                     f,
@@ -2859,16 +2878,16 @@ def manual_scrub(
                     paranoia,
                     copyright_text,
                     comment_text,
-                    intended_output_path=f,
+                    intended_output_path=f, ctx=ctx
                 )
             )
             continue
         if dry_run:
             if show_tags_mode in {"before", "both"}:
-                print_tags(f, label="before")
+                print_tags(f, label="before", ctx=ctx)
             if show_tags_mode in {"after", "both"}:
                 print("⚠️  Cannot show tags *after* scrub in dry-run mode (no scrub performed).")
-            print(f"🔍 Would scrub: {_format_path_with_host(f)}")
+            print(f"🔍 Would scrub: {_format_path_with_host(f, ctx=ctx)}")
             summary.record(_planned_outcome(f, f))
             continue
 
@@ -2882,7 +2901,7 @@ def manual_scrub(
                             copyright_text=copyright_text,
                             comment_text=comment_text,
                             rename_format=rename_format,
-                            rename_counter=rename_counter)
+                            rename_counter=rename_counter, ctx=ctx)
 
         summary.update(result)
 
@@ -3069,11 +3088,20 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
 
     require_force_for_root()
     global log
-    global OUTPUT_DIR
     if args.debug:
         args.log_level = "debug"
 
     log = setup_logger(args.log_level)
+
+    ctx = default_context()
+    ctx = ScrubContext(
+        photos_root=ctx.photos_root,
+        input_dir=ctx.input_dir,
+        output_dir=resolve_output_dir(args.output, ctx=ctx) if args.output else ctx.output_dir,
+        processed_dir=ctx.processed_dir,
+        errors_dir=ctx.errors_dir,
+        show_container_paths=args.show_container_paths,
+    )
 
     if log.isEnabledFor(logging.DEBUG):
         log.debug("Debug logging enabled")
@@ -3092,8 +3120,6 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         log.debug("Environment snapshot: %s", env_snapshot)
 
     # Resolve/override state-file from CLI
-    global SHOW_CONTAINER_PATHS
-    SHOW_CONTAINER_PATHS = args.show_container_paths
     state_store = StateStore(resolve_state_path(args.state_file))
 
     check_jpegtran()
@@ -3155,9 +3181,6 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
             "--preview cannot be used with --from-input auto mode.",
         )
 
-    if args.output:
-        OUTPUT_DIR = resolve_output_dir(args.output)
-
     # Emit the *exact* banner lines tests expect
     if state_store.path is None:
         print("🔎 [INFO] State path: disabled")
@@ -3170,7 +3193,7 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
             args.show_tags = "both"
 
     if args.from_input:
-        guard_auto_mode_dirs(args.on_duplicate)
+        guard_auto_mode_dirs(args.on_duplicate, ctx=ctx)
         auto_scrub(
             summary=summary,
             state_store=state_store,
@@ -3185,13 +3208,13 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
             comment_text=args.comment,
             rename_format=rename_format,
             rename_counter=rename_counter,
-            rename_plan_limits=rename_plan_limits,
+            rename_plan_limits=rename_plan_limits, ctx=ctx
         )
     elif args.clean_inline:
         if args.files:
-            resolved_files = [resolve_cli_path(f) for f in args.files]
+            resolved_files = [resolve_cli_path(f, ctx=ctx) for f in args.files]
         else:
-            resolved_files = [PHOTOS_ROOT]
+            resolved_files = [ctx.photos_root]
 
         manual_scrub(
             resolved_files,
@@ -3206,10 +3229,10 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
             comment_text=args.comment,
             rename_format=rename_format,
             rename_counter=rename_counter,
-            rename_plan_limits=rename_plan_limits,
+            rename_plan_limits=rename_plan_limits, ctx=ctx
         )
     else:
-        resolved_explicit = [resolve_cli_path(f) for f in args.files] if args.files else None
+        resolved_explicit = [resolve_cli_path(f, ctx=ctx) for f in args.files] if args.files else None
         simple_scrub(
             summary=summary,
             recursive=args.recursive,
@@ -3224,7 +3247,7 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
             rename_format=rename_format,
             rename_counter=rename_counter,
             rename_plan_limits=rename_plan_limits,
-            explicit_files=resolved_explicit,
+            explicit_files=resolved_explicit, ctx=ctx
         )
 
     return None
