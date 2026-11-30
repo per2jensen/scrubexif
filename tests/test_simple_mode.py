@@ -250,8 +250,7 @@ def test_simple_scrub_on_duplicate_delete_ignored_originals_safe(tmp_path, monke
     monkeypatch.setattr(scrub, "INPUT_DIR", dirs["root"] / "input")
     monkeypatch.setattr(scrub, "PROCESSED_DIR", dirs["root"] / "processed")
     monkeypatch.setattr(scrub, "ERRORS_DIR", dirs["root"] / "errors")
-    monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
-    monkeypatch.setattr(scrub, "_resolve_state_path_from_env", lambda: None)
+    monkeypatch.setattr(scrub, "resolve_state_path", lambda _cli=None: None)
 
     original_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 100
     photo = dirs["root"] / "photo.jpg"

@@ -97,7 +97,9 @@ Remove the mutable globals, roughly in this order of difficulty:
 
 1. `_warned_state_disabled` and `STATE_FILE` — move state persistence behind a
    small `StateStore`/explicit-path API and update the tests that monkeypatch
-   `scrub.STATE_FILE`.
+   `scrub.STATE_FILE`. ✅ Done: `scrubexif/state.py` hosts `StateStore`,
+   `resolve_state_path`, `prune_state`, and `mark_seen`; `scrub.py` no longer
+   defines `STATE_FILE` or `_warned_state_disabled`.
 2. `PHOTOS_ROOT`, `INPUT_DIR`, `OUTPUT_DIR`, `PROCESSED_DIR`, `ERRORS_DIR` —
    thread a runtime paths/context object through the mode functions instead of
    reading module globals.

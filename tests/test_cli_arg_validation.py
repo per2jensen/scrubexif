@@ -46,8 +46,7 @@ def _setup_dirs(tmp_path: Path, monkeypatch) -> dict[str, Path]:
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
-    monkeypatch.setattr(scrub, "_resolve_state_path_from_env", lambda: None)
+    monkeypatch.setattr(scrub, "resolve_state_path", lambda _cli=None: None)
 
     return {"root": root, "input": input_dir, "output": output_dir,
             "processed": processed_dir, "errors": errors_dir}

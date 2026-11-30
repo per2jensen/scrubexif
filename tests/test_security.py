@@ -148,7 +148,6 @@ def test_auto_scrub_delete_original_skips_move(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
 
     summary = scrub.ScrubSummary()
     scrub.auto_scrub(summary=summary, delete_original=True, stable_seconds=0)
@@ -181,7 +180,6 @@ def test_auto_scrub_preserves_occupied_symlink_and_archives_with_new_name(
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
 
     def fake_scrub_file(
         path: Path,
@@ -247,7 +245,6 @@ def test_auto_scrub_error_preserves_occupied_symlink_and_archives_with_new_name(
     monkeypatch.setattr(scrub, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(scrub, "PROCESSED_DIR", processed_dir)
     monkeypatch.setattr(scrub, "ERRORS_DIR", errors_dir)
-    monkeypatch.setattr(scrub, "STATE_FILE", None, raising=False)
 
     def fake_scrub_file(
         path: Path,

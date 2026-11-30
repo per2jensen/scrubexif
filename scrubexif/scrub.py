@@ -73,6 +73,13 @@ from .metadata_tools import (
     extract_wanted_tags,
     run_jpegtran,
 )
+from .state import (
+    StateStore,
+    mark_seen,
+    prune_state,
+    resolve_state_path,
+)
+
 from .summary import (
     _SCRUB_RESULT_REASON_KINDS,
     _SUMMARY_COUNTER_FIELDS,
@@ -462,133 +469,6 @@ def guard_auto_mode_dirs(on_duplicate: str) -> None:
                 f"({left_path} == {right_path}).",
                 input_path=left,
             )
-
-
-# ----------------------------
-# Stability state management
-# ----------------------------
-
-def _resolve_state_path_from_env() -> Optional[Path]:
-    """
-    Priority (when no CLI override is provided):
-      1) SCRUBEXIF_STATE env
-      2) If no env: /photos/.scrubexif_state.json if writable
-      3) If no env: /tmp/.scrubexif_state.json if writable
-      4) None => state disabled, mtime-only
-    """
-    env = os.getenv("SCRUBEXIF_STATE")
-    if env:
-        env_path = Path(env)
-        candidate = _validate_writable_path(env_path)
-        if candidate:
-            return candidate
-        log.warning("SCRUBEXIF_STATE=%s is not writable; disabling state (mtime-only).", env_path)
-        return None
-
-    for p in (Path("/photos/.scrubexif_state.json"), Path("/tmp/.scrubexif_state.json")):
-        candidate = _validate_writable_path(p)
-        if candidate:
-            log.info("State path auto-selected: %s", candidate)
-            return candidate
-
-    log.warning("No writable state path found; disabling state (mtime-only).")
-    return None
-
-
-def _validate_writable_path(p: Path) -> Optional[Path]:
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=p.parent, delete=True):
-            return p
-    except Exception:
-        return None
-
-
-STATE_FILE: Optional[Path] = None
-_warned_state_disabled = False
-
-
-def load_state() -> dict:
-    if STATE_FILE is None:
-        return {}
-    try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, dict):
-                return data
-    except FileNotFoundError:
-        return {}
-    except Exception as e:
-        log.warning("State load failed: %s", e)
-    return {}
-
-
-def save_state(state: dict[str, object]) -> None:
-    """Persist stability state through a freshly reserved temporary file.
-
-    Args:
-        state: JSON-serializable stability-state mapping.
-
-    Returns:
-        None.
-    """
-    global _warned_state_disabled, STATE_FILE
-    if STATE_FILE is None:
-        if not _warned_state_disabled:
-            log.info("State disabled: using mtime-only stability.")
-            _warned_state_disabled = True
-        return
-    state_file = STATE_FILE
-    descriptor: int | None = None
-    tmp: Path | None = None
-    try:
-        descriptor, raw_tmp = tempfile.mkstemp(
-            dir=state_file.parent,
-            prefix=f".{state_file.name}.",
-            suffix=".tmp",
-        )
-        tmp = Path(raw_tmp)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as f:
-            descriptor = None
-            json.dump(state, f, separators=(",", ":"), ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, state_file)
-        tmp = None
-    except (OSError, TypeError, ValueError) as e:
-        if not _warned_state_disabled:
-            log.warning("State save failed at %s: %s. Falling back to mtime-only.", state_file, e)
-            _warned_state_disabled = True
-        STATE_FILE = None  # stop future attempts
-    finally:
-        if descriptor is not None:
-            try:
-                os.close(descriptor)
-            except OSError as exc:
-                log.warning("Failed to close state temporary descriptor: %s", exc)
-        if tmp is not None:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError as exc:
-                log.warning("Failed to remove state temporary file %s: %s", tmp, exc)
-
-
-def prune_state(state: dict):
-    remove = []
-    for key in list(state.keys()):
-        if not Path(key).exists():
-            remove.append(key)
-    for k in remove:
-        state.pop(k, None)
-
-
-def mark_seen(path: Path, state: dict):
-    try:
-        st = path.stat()
-    except FileNotFoundError:
-        return
-    key = str(path.resolve())
-    state[key] = {"size": st.st_size, "mtime": st.st_mtime, "seen": time.time()}
 
 
 def _do_scrub_pipeline(
@@ -2203,6 +2083,7 @@ def _finalize_auto_result(
 
 def auto_scrub(
     summary: ScrubSummary,
+    state_store: StateStore | None = None,
     dry_run: bool = False,
     delete_original: bool = False,
     show_tags_mode: str | None = None,
@@ -2220,6 +2101,8 @@ def auto_scrub(
 
     Args:
         summary: Report-backed summary owned by this invocation.
+        state_store: Resolved stability-state store, or ``None`` to disable
+            state persistence for this invocation.
         dry_run: Whether admitted JPEGs are planned without publication.
         delete_original: Whether successful sources are deleted instead of archived.
         show_tags_mode: Optional before/after metadata display mode.
@@ -2240,13 +2123,14 @@ def auto_scrub(
         SystemExit: If safety validation or rename planning fails.
         ValueError: If a discovery or processing argument is invalid.
     """
+    store = state_store if state_store is not None else StateStore(None)
     print(f"🚀 Auto mode: Scrubbing JPEGs in {_format_path_with_host(INPUT_DIR)}")
     print(f"📁 Output directory: {_format_path_with_host(OUTPUT_DIR)}")
     print(f"📁 Processed directory: {_format_path_with_host(PROCESSED_DIR)}")
     if on_duplicate == "move":
         print(f"📁 Errors directory: {_format_path_with_host(ERRORS_DIR)}")
     print(f"⏳ Stability threshold: {stable_seconds}s")
-    if STATE_FILE is None:
+    if store.path is None:
         print("ℹ️ Stability state: mtime-only (no writable state file)")
 
     # Safety
@@ -2260,7 +2144,7 @@ def auto_scrub(
             INPUT_DIR, OUTPUT_DIR, PROCESSED_DIR, ERRORS_DIR
         )
 
-    state = load_state()
+    state = store.load()
     prune_state(state)
 
     def auto_skip_reason(path: Path) -> str | None:
@@ -2324,7 +2208,7 @@ def auto_scrub(
                     )
                 else:
                     print("⚠️ No JPEGs found — nothing to do.")
-                save_state(state)
+                store.save(state)
                 return summary
 
             if not dry_run:
@@ -2383,7 +2267,7 @@ def auto_scrub(
                     state,
                 )
 
-        save_state(state)
+        store.save(state)
         return summary
 
     if not admitted:
@@ -2391,7 +2275,7 @@ def auto_scrub(
             print(f"ℹ️ Nothing eligible yet. Skipped: temp={skipped_temp}, unstable={skipped_unstable}.")
         else:
             print("⚠️ No JPEGs found — nothing to do.")
-        save_state(state)
+        store.save(state)
         return summary
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2425,7 +2309,7 @@ def auto_scrub(
 
         _finalize_auto_result(file, result, summary, delete_original, state)
 
-    save_state(state)
+    store.save(state)
     return summary
 
 
@@ -3208,23 +3092,9 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         log.debug("Environment snapshot: %s", env_snapshot)
 
     # Resolve/override state-file from CLI
-    global STATE_FILE, _warned_state_disabled
     global SHOW_CONTAINER_PATHS
     SHOW_CONTAINER_PATHS = args.show_container_paths
-    if args.state_file is not None:
-        choice = str(args.state_file).strip().lower()
-        if choice in {"disabled", "none", "-"}:
-            STATE_FILE = None
-        else:
-            candidate = _validate_writable_path(Path(args.state_file))
-            if candidate is None:
-                log.warning("Requested --state-file %s is not writable; disabling state (mtime-only).", args.state_file)
-                STATE_FILE = None
-            else:
-                STATE_FILE = candidate
-    else:
-        # Re-evaluate env/defaults in case calling context changed
-        STATE_FILE = _resolve_state_path_from_env()
+    state_store = StateStore(resolve_state_path(args.state_file))
 
     check_jpegtran()
 
@@ -3289,11 +3159,11 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         OUTPUT_DIR = resolve_output_dir(args.output)
 
     # Emit the *exact* banner lines tests expect
-    if STATE_FILE is None:
+    if state_store.path is None:
         print("🔎 [INFO] State path: disabled")
         print("🔎 [INFO] State disabled: using mtime-only stability.")
     else:
-        print(f"🔎 [INFO] State path: {STATE_FILE}")
+        print(f"🔎 [INFO] State path: {state_store.path}")
 
     if args.preview:
         if args.show_tags is None:
@@ -3303,6 +3173,7 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         guard_auto_mode_dirs(args.on_duplicate)
         auto_scrub(
             summary=summary,
+            state_store=state_store,
             dry_run=args.dry_run,
             delete_original=args.delete_original,
             show_tags_mode=args.show_tags,
