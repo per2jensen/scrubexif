@@ -5,7 +5,7 @@ permissions:
 
 on:
   schedule:
-    - cron: "7 1 * * *"  # every night at 01:07 UTC
+    - cron: "7 22 * * 6"
   workflow_dispatch:
 
 env:
