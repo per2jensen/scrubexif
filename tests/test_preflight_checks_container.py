@@ -12,7 +12,7 @@ Covers:
 
 import os
 import subprocess
-from pathlib import Path
+
 import pytest
 
 IMAGE = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
@@ -25,14 +25,22 @@ def run_container(mounts: list[str], args: list[str] | None = None) -> subproces
     user_flag = ["--user", str(os.getuid())] if os.getuid() != 0 else []
     if args is None:
         args = ["--from-input"]
-    cmd = ["docker", "run", "--read-only", "--security-opt", "no-new-privileges", "--rm"] + user_flag + mounts + [IMAGE] + args
+    cmd = (
+        ["docker", "run", "--read-only", "--security-opt", "no-new-privileges", "--rm"]
+        + user_flag
+        + mounts
+        + [IMAGE]
+        + args
+    )
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
 def assert_failed_with_keywords(result: subprocess.CompletedProcess, keywords: list[str]):
     combined = (result.stdout + result.stderr).lower()
     assert result.returncode != 0, "Expected container to fail, but it exited with 0"
-    assert any(k in combined for k in keywords), f"Expected failure reason missing.\nOutput:\n{combined}"
+    assert any(
+        k in combined for k in keywords
+    ), f"Expected failure reason missing.\nOutput:\n{combined}"
 
 
 def test_input_is_file(tmp_path):

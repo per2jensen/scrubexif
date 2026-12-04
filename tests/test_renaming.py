@@ -5,7 +5,6 @@ _read_datetime_original is mocked wherever EXIF data would be read.
 """
 
 import re
-import uuid
 from pathlib import Path
 from unittest.mock import patch
 

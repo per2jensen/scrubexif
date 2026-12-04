@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+
 from scrubexif import scrub
 from tests.conftest import SAMPLE_BYTES
 

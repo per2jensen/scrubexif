@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from tests._docker import mk_mounts, run_container
-from .conftest import create_fake_jpeg  # helper provided by the suite
 
+from .conftest import create_fake_jpeg  # helper provided by the suite
 
 IMAGE_TAG = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 

@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import os
 from pathlib import Path
-from PIL import Image
+
 import pytest
+from PIL import Image
 
 from tests._docker import docker_available
 
-import os
 os.environ.setdefault("SCRUBEXIF_STABLE_SECONDS", "0")
 
 SAMPLE_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 100  # Minimal fake JPEG header

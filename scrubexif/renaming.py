@@ -12,7 +12,6 @@ import re
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +92,7 @@ def _token_letter(raw: str) -> str:
     return raw[1]
 
 
-def _token_digits(raw: str) -> Optional[int]:
+def _token_digits(raw: str) -> int | None:
     """Return the numeric suffix from a token like '%r8' -> 8, or None."""
     suffix = raw[2:]
     return int(suffix) if suffix else None
@@ -201,7 +200,8 @@ def validate_rename_format(fmt: str) -> None:
 
         if postfix_chars > _MAX_POSTFIX_LEN:
             print(
-                f"❌ --rename postfix is {postfix_chars} characters; maximum is {_MAX_POSTFIX_LEN}.",
+                f"❌ --rename postfix is {postfix_chars} characters; "
+                f"maximum is {_MAX_POSTFIX_LEN}.",
                 flush=True,
             )
             raise SystemExit(1)
@@ -274,7 +274,8 @@ def validate_rename_format(fmt: str) -> None:
                 if not re.match(r"[A-Za-z0-9 \-_]", ch):
                     print(
                         f"❌ --rename format contains disallowed character {ch!r}. "
-                        "Only letters, digits, space, hyphen, and underscore are allowed in literal text.",
+                        "Only letters, digits, space, hyphen, and underscore "
+                        "are allowed in literal text.",
                         flush=True,
                     )
                     raise SystemExit(1)
@@ -292,7 +293,7 @@ def validate_rename_format(fmt: str) -> None:
         raise SystemExit(1)
 
 
-def _read_datetime_original(input_path: Path) -> Optional[str]:
+def _read_datetime_original(input_path: Path) -> str | None:
     """
     Read DateTimeOriginal from a file via exiftool.
 
@@ -330,7 +331,8 @@ def _read_datetime_original(input_path: Path) -> Optional[str]:
     if not data:
         return None
 
-    return data[0].get("DateTimeOriginal")
+    value = data[0].get("DateTimeOriginal")
+    return value if isinstance(value, str) else None
 
 
 def resolve_rename(
@@ -364,8 +366,8 @@ def resolve_rename(
         if kind == "token"
     )
 
-    datetime_original: Optional[str] = None
-    datetime_match: Optional[re.Match[str]] = None
+    datetime_original: str | None = None
+    datetime_match: re.Match[str] | None = None
     if needs_exif:
         datetime_original = _read_datetime_original(input_path)
         if datetime_original is not None:
@@ -396,16 +398,17 @@ def resolve_rename(
             result_parts.append("%")
 
         elif letter == "r":
-            n = _token_digits(raw) if _token_digits(raw) is not None else _DEFAULT_RANDOM_LEN
-            result_parts.append(_random_hex(n))
+            n = _token_digits(raw)
+            result_parts.append(_random_hex(n if n is not None else _DEFAULT_RANDOM_LEN))
 
         elif letter == "u":
             result_parts.append(str(uuid.uuid4()))
 
         elif letter == "n":
-            digits = _token_digits(raw) if _token_digits(raw) is not None else _DEFAULT_COUNTER_DIGITS
+            digits = _token_digits(raw)
+            effective_digits = digits if digits is not None else _DEFAULT_COUNTER_DIGITS
             counter["n"] += 1
-            result_parts.append(str(counter["n"]).zfill(digits))
+            result_parts.append(str(counter["n"]).zfill(effective_digits))
 
         elif letter == "Y":
             result_parts.append(datetime_match.group(1))  # type: ignore[union-attr]

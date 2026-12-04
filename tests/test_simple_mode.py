@@ -16,10 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import modes, paths, pipeline, scrub
 from scrubexif.context import ScrubContext, default_context
 from scrubexif.jpeg_audit import CANONICAL_JFIF_SEGMENT
-
 
 SAFE_JPEG_BYTES = (
     b"\xff\xd8"
@@ -51,7 +50,9 @@ def _setup_simple_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
     return root, output
 
 
-def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(tmp_path: Path, monkeypatch) -> None:
+def test_simple_mode_creates_output_and_processes_all_jpeg_extensions(
+    tmp_path: Path, monkeypatch
+) -> None:
     """
     Ensure:
       - /photos/output is created automatically
@@ -95,7 +96,7 @@ def test_simple_mode_does_not_modify_original_files(tmp_path: Path, monkeypatch)
     - All originals still exist after the run
     - Their byte content is unchanged
     """
-    photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
+    photos_root, _output_dir = _setup_simple_env(tmp_path, monkeypatch)
 
     names = ["keep1.jpg", "keep2.JPEG"]
     original_bytes: dict[Path, bytes] = {}
@@ -126,7 +127,7 @@ def test_simple_mode_does_not_modify_original_files(tmp_path: Path, monkeypatch)
 
 
 def test_default_mode_warns_and_exits_when_output_exists(tmp_path, monkeypatch, capsys):
-    photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
+    _photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
     output_dir.mkdir(parents=True)
 
     summary = scrub.ScrubSummary()
@@ -147,7 +148,7 @@ def test_default_mode_warns_and_exits_when_output_exists(tmp_path, monkeypatch, 
 
 def test_default_mode_refuses_preexisting_output_when_not_explicit(tmp_path, monkeypatch, capsys):
     """output_explicit=False (default): pre-existing output dir must be refused."""
-    photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
+    _photos_root, output_dir = _setup_simple_env(tmp_path, monkeypatch)
     output_dir.mkdir(parents=True)
 
     summary = scrub.ScrubSummary()
@@ -224,7 +225,8 @@ def test_simple_scrub_verified_duplicate_skips_and_preserves_original(
         del input_path, kwargs
         output_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    # Pipeline fakes avoid invoking the real exiftool/jpegtran binaries.
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(summary=summary, output_explicit=True)
@@ -262,8 +264,12 @@ def test_simple_scrub_on_duplicate_delete_ignored_originals_safe(tmp_path, monke
         simple_calls.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "simple_scrub", fake_simple_scrub)
-    monkeypatch.setattr(sys, "argv", ["scrub", "--on-duplicate", "delete", "--state-file", "disabled"])
+    monkeypatch.setattr(modes, "simple_scrub", fake_simple_scrub)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["scrub", "--on-duplicate", "delete", "--state-file", "disabled"],
+    )
 
     scrub.main()
 
@@ -290,7 +296,7 @@ def test_simple_scrub_explicit_files_processes_only_named_files(tmp_path, monkey
         """Write sentinel bytes so scrub_file can rename temp → final."""
         output_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(
@@ -323,10 +329,10 @@ def test_simple_scrub_explicit_files_positional_args_without_clean_inline(tmp_pa
     def fake_pipeline(input_path, output_path, **kwargs):
         output_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
     monkeypatch.setattr(sys, "argv", ["scrub", "-o", str(custom_output), str(photo)])
-    monkeypatch.setattr(scrub, "resolve_output_dir", lambda p, ctx=None: custom_output)
-    monkeypatch.setattr(scrub, "resolve_cli_path", lambda p, ctx=None: p)
+    monkeypatch.setattr(paths, "resolve_output_dir", lambda p, ctx=None: custom_output)
+    monkeypatch.setattr(paths, "resolve_cli_path", lambda p, ctx=None: p)
 
     rc = scrub.main()
 
@@ -415,7 +421,7 @@ def test_simple_scrub_mixed_inputs_counts_unsupported_file(
         del input_path, kwargs
         output_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(summary=summary)
@@ -496,7 +502,7 @@ def test_simple_scrub_png_named_jpg_remains_processing_error(
         del input_path, output_path, kwargs
         raise RuntimeError("invalid JPEG payload")
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", reject_invalid_jpeg)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", reject_invalid_jpeg)
 
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(summary=summary)

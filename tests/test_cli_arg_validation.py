@@ -14,10 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import modes, paths, scrub
 from scrubexif.scrub import ScrubSummary
 from tests.conftest import SAMPLE_BYTES
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -25,6 +24,7 @@ from tests.conftest import SAMPLE_BYTES
 
 def _run_main(argv: list[str], monkeypatch) -> tuple[int, str]:
     """Invoke scrub.main() with the given argv; return (returncode, stderr)."""
+    # argv is injected directly because main(argv=None) reads sys.argv.
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit) as exc_info:
         scrub.main()
@@ -83,7 +83,7 @@ def test_rename_plan_limits_are_forwarded_to_mode(
         captured.append(kwargs["rename_plan_limits"])
         return summary
 
-    monkeypatch.setattr(scrub, "simple_scrub", fake_simple_scrub)
+    monkeypatch.setattr(modes, "simple_scrub", fake_simple_scrub)
 
     rc = scrub.main(
         [
@@ -141,7 +141,8 @@ def test_files_without_clean_inline_accepted(tmp_path, monkeypatch):
         captured.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "simple_scrub", fake_simple_scrub)
+    # Mode fakes isolate argument validation from the real mode pipelines.
+    monkeypatch.setattr(modes, "simple_scrub", fake_simple_scrub)
     monkeypatch.setattr(sys, "argv", ["scrub", str(photo)])
 
     scrub.main()
@@ -163,7 +164,7 @@ def test_files_with_clean_inline_accepted(tmp_path, monkeypatch):
         scrub_calls.append(list(files))
         return summary
 
-    monkeypatch.setattr(scrub, "manual_scrub", fake_manual_scrub)
+    monkeypatch.setattr(modes, "manual_scrub", fake_manual_scrub)
     monkeypatch.setattr(sys, "argv", ["scrub", "--clean-inline", "--dry-run", str(photo)])
 
     scrub.main()
@@ -219,8 +220,8 @@ def test_from_input_without_clean_inline_accepted(tmp_path, monkeypatch):
         auto_calls.append(kwargs)
         return ScrubSummary()
 
-    monkeypatch.setattr(scrub, "auto_scrub", fake_auto_scrub)
-    monkeypatch.setattr(scrub, "guard_auto_mode_dirs", lambda *_a, **_kw: None)
+    monkeypatch.setattr(modes, "auto_scrub", fake_auto_scrub)
+    monkeypatch.setattr(paths, "guard_auto_mode_dirs", lambda *_a, **_kw: None)
     monkeypatch.setattr(sys, "argv", ["scrub", "--from-input", "--dry-run"])
 
     scrub.main()
@@ -248,7 +249,7 @@ def test_output_with_clean_inline_rejected(tmp_path, monkeypatch, capsys):
 
 def test_output_without_clean_inline_accepted(tmp_path, monkeypatch):
     """--output without --clean-inline must pass validation and reach simple_scrub."""
-    dirs = _setup_dirs(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     custom_output = tmp_path / "custom_out"
 
     simple_calls: list[dict] = []
@@ -257,7 +258,7 @@ def test_output_without_clean_inline_accepted(tmp_path, monkeypatch):
         simple_calls.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "simple_scrub", fake_simple_scrub)
+    monkeypatch.setattr(modes, "simple_scrub", fake_simple_scrub)
     monkeypatch.setattr(sys, "argv", ["scrub", "--output", str(custom_output)])
 
     scrub.main()
@@ -292,8 +293,8 @@ def test_from_input_without_output_accepted(tmp_path, monkeypatch):
         auto_calls.append(kwargs)
         return ScrubSummary()
 
-    monkeypatch.setattr(scrub, "auto_scrub", fake_auto_scrub)
-    monkeypatch.setattr(scrub, "guard_auto_mode_dirs", lambda *_a, **_kw: None)
+    monkeypatch.setattr(modes, "auto_scrub", fake_auto_scrub)
+    monkeypatch.setattr(paths, "guard_auto_mode_dirs", lambda *_a, **_kw: None)
     monkeypatch.setattr(sys, "argv", ["scrub", "--from-input", "--dry-run"])
 
     scrub.main()
@@ -361,7 +362,7 @@ def test_paranoia_alone_accepted_and_forwarded(tmp_path, monkeypatch):
         manual_calls.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "manual_scrub", fake_manual_scrub)
+    monkeypatch.setattr(modes, "manual_scrub", fake_manual_scrub)
     monkeypatch.setattr(sys, "argv",
                         ["scrub", "--clean-inline", "--paranoia", "--dry-run", str(photo)])
 
@@ -384,7 +385,7 @@ def test_copyright_without_paranoia_accepted_and_forwarded(tmp_path, monkeypatch
         manual_calls.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "manual_scrub", fake_manual_scrub)
+    monkeypatch.setattr(modes, "manual_scrub", fake_manual_scrub)
     monkeypatch.setattr(sys, "argv",
                         ["scrub", "--clean-inline", "--dry-run",
                          "--copyright", "ACME Corp", str(photo)])
@@ -408,7 +409,7 @@ def test_comment_without_paranoia_accepted_and_forwarded(tmp_path, monkeypatch):
         manual_calls.append(kwargs)
         return summary
 
-    monkeypatch.setattr(scrub, "manual_scrub", fake_manual_scrub)
+    monkeypatch.setattr(modes, "manual_scrub", fake_manual_scrub)
     monkeypatch.setattr(sys, "argv",
                         ["scrub", "--clean-inline", "--dry-run",
                          "--comment", "scrubbed by ACME", str(photo)])

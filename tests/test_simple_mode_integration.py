@@ -10,15 +10,14 @@ Proves that:
 
 from __future__ import annotations
 
-from pathlib import Path
 import base64
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from scrubexif import scrub
-
 
 # 1x1 white JPEG, generated once and embedded as base64 so we don't rely on external tools
 _SMALL_JPEG_BASE64 = (
@@ -68,9 +67,6 @@ def test_simple_mode_scrubs_all_jpeg_variants_and_preserves_originals(tmp_path, 
     photos_root.mkdir()
 
     output_dir = photos_root / "output"
-    input_dir = photos_root / "input"
-    processed_dir = photos_root / "processed"
-    errors_dir = photos_root / "errors"
 
     # Point scrubexif.scrub globals at our temp tree
     monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
@@ -120,9 +116,6 @@ def test_simple_mode_removes_gps_metadata_in_output(tmp_path, monkeypatch):
     photos_root.mkdir()
 
     output_dir = photos_root / "output"
-    input_dir = photos_root / "input"
-    processed_dir = photos_root / "processed"
-    errors_dir = photos_root / "errors"
 
     monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(photos_root))
 

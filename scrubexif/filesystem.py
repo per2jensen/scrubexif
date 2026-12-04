@@ -7,6 +7,8 @@ import logging
 import time
 from pathlib import Path
 
+from .state import StateMap
+
 log = logging.getLogger("scrubexif")
 
 # ----------------------------
@@ -27,13 +29,10 @@ def is_probably_temp(path: Path) -> bool:
     low = name.lower()
     if path.suffix.lower() in TEMP_SUFFIXES:
         return True
-    for suf in TEMP_SUFFIXES:
-        if low.endswith(suf):
-            return True
-    return False
+    return any(low.endswith(suf) for suf in TEMP_SUFFIXES)
 
 
-def is_file_stable(path: Path, state: dict, stable_seconds: int) -> bool:
+def is_file_stable(path: Path, state: StateMap, stable_seconds: int) -> bool:
     """
     Stable if:
       1) mtime age >= stable_seconds, and

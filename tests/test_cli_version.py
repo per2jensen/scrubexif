@@ -13,7 +13,6 @@ import pytest
 from scrubexif import scrub
 from scrubexif.__about__ import __license__, __version__
 
-
 EXPECTED_OUTPUT = f"scrubexif {__version__}\n{__license__}\n"
 
 

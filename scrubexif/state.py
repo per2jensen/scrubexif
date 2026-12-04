@@ -9,12 +9,16 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
 
 log = logging.getLogger("scrubexif")
 
+# One persisted stability observation per source path. Values are JSON-friendly
+# primitives: size (int) plus mtime and observation time (float).
+StateEntry = dict[str, float | int]
+StateMap = dict[str, StateEntry]
 
-def _validate_writable_path(path: Path) -> Optional[Path]:
+
+def _validate_writable_path(path: Path) -> Path | None:
     """Return ``path`` when its parent is writable, otherwise ``None``.
 
     Args:
@@ -31,7 +35,7 @@ def _validate_writable_path(path: Path) -> Optional[Path]:
         return None
 
 
-def _resolve_state_path_from_env() -> Optional[Path]:
+def _resolve_state_path_from_env() -> Path | None:
     """Resolve the state path from environment and writable defaults.
 
     Priority: ``SCRUBEXIF_STATE``, then ``/photos/.scrubexif_state.json``,
@@ -66,7 +70,7 @@ def _resolve_state_path_from_env() -> Optional[Path]:
     return None
 
 
-def resolve_state_path(cli_override: str | None = None) -> Optional[Path]:
+def resolve_state_path(cli_override: str | None = None) -> Path | None:
     """Resolve the state path from a CLI override or the environment.
 
     Args:
@@ -98,7 +102,7 @@ def resolve_state_path(cli_override: str | None = None) -> Optional[Path]:
 class StateStore:
     """Load and persist stability state for a single invocation."""
 
-    __slots__ = ("path", "_warned_disabled")
+    __slots__ = ("_warned_disabled", "path")
 
     def __init__(self, path: Path | None) -> None:
         """Initialize a store bound to one resolved state path.
@@ -114,7 +118,7 @@ class StateStore:
         self.path = path
         self._warned_disabled = False
 
-    def load(self) -> dict:
+    def load(self) -> StateMap:
         """Return the persisted state mapping, or an empty dict when disabled.
 
         Returns:
@@ -123,7 +127,7 @@ class StateStore:
         if self.path is None:
             return {}
         try:
-            with open(self.path, "r", encoding="utf-8") as state_file:
+            with open(self.path, encoding="utf-8") as state_file:
                 data = json.load(state_file)
                 if isinstance(data, dict):
                     return data
@@ -133,7 +137,7 @@ class StateStore:
             log.warning("State load failed: %s", exc)
         return {}
 
-    def save(self, state: dict[str, object]) -> None:
+    def save(self, state: StateMap) -> None:
         """Persist state atomically, disabling further saves after a failure.
 
         Args:
@@ -191,7 +195,7 @@ class StateStore:
                     )
 
 
-def prune_state(state: dict) -> None:
+def prune_state(state: StateMap) -> None:
     """Drop state entries whose on-disk source no longer exists.
 
     Args:
@@ -204,7 +208,7 @@ def prune_state(state: dict) -> None:
         state.pop(key, None)
 
 
-def mark_seen(path: Path, state: dict) -> None:
+def mark_seen(path: Path, state: StateMap) -> None:
     """Record the current size, mtime, and observation time for a path.
 
     Args:

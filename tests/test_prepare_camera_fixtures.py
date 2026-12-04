@@ -14,7 +14,6 @@ import pytest
 
 from scrubexif.jpeg_audit import audit_jpeg
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "prepare_camera_fixtures.py"
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"

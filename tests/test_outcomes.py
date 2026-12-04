@@ -205,7 +205,7 @@ def test_file_outcome_invalid_input_path_raises_value_error(
 
 def test_file_outcome_scrubbed_without_publication_raises_value_error() -> None:
     """Reject a scrubbed classification when no output was published."""
-    with pytest.raises(ValueError, match="SCRUBBED.*publish"):
+    with pytest.raises(ValueError, match=r"SCRUBBED.*publish"):
         FileOutcome(
             input_path=Path("/photos/input/photo.jpg"),
             input_classification=InputClassification.ELIGIBLE_JPEG,

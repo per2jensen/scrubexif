@@ -13,12 +13,12 @@ Covers:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from tests._docker import mk_mounts, run_container
+
 from .conftest import create_fake_jpeg  # helper provided by the suite
 
 pytestmark = pytest.mark.docker
@@ -36,7 +36,12 @@ def prepare_common_dirs(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     return input_dir, output_dir, processed_dir, errors_dir
 
 
-def mounts_with_errors(input_dir: Path, output_dir: Path, processed_dir: Path, errors_dir: Path) -> list[str]:
+def mounts_with_errors(
+    input_dir: Path,
+    output_dir: Path,
+    processed_dir: Path,
+    errors_dir: Path,
+) -> list[str]:
     mounts = mk_mounts(input_dir, output_dir, processed_dir)
     mounts += ["-v", f"{errors_dir}:/photos/errors"]
     return mounts

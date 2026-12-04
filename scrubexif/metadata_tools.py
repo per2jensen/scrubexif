@@ -11,7 +11,6 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Optional
 
 from .jpeg_audit import canonicalize_jfif_app0
 from .outcomes import ProcessingPhase
@@ -115,7 +114,7 @@ def check_jpegtran() -> None:
 
 def extract_wanted_tags(
     input_path: Path,
-    runner: Callable[..., subprocess.CompletedProcess] | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, object]:
     """
     Extract the whitelist of EXIF tag values from a JPEG.
@@ -314,9 +313,9 @@ def _canonicalize_paranoia_output(output_path: Path) -> None:
 def build_tag_writeback_cmd(
     output_path: Path,
     tags: dict[str, object],
-    icc_path: Optional[Path],
-    copyright_text: Optional[str],
-    comment_text: Optional[str],
+    icc_path: Path | None,
+    copyright_text: str | None,
+    comment_text: str | None,
 ) -> list[str]:
     """
     Build an exiftool command to write back preserved tags and ICC profile.

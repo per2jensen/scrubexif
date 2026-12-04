@@ -13,7 +13,6 @@ We keep `--stable-seconds 0` so the gate doesn't delay the tests.
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -63,14 +62,24 @@ def test_state_file_explicit_path_overrides_env(io_dirs):
 
     cp = run_container(
         mounts=mounts,
-        args=["--from-input", "--stable-seconds", "0", "--state-file", custom_state, "--log-level", "info"],
+        args=[
+            "--from-input",
+            "--stable-seconds",
+            "0",
+            "--state-file",
+            custom_state,
+            "--log-level",
+            "info",
+        ],
         capture_output=True,
         envs=envs,
     )
 
     # Check it processed and reported the explicit state path
     _expect_ok_and_output(cp, out, SAMPLE_IMAGE.name)
-    assert f"State path: {custom_state}" in cp.stdout, f"Expected explicit state path in log.\n{cp.stdout}"
+    assert (
+        f"State path: {custom_state}" in cp.stdout
+    ), f"Expected explicit state path in log.\n{cp.stdout}"
 
 
 @pytest.mark.smoke
@@ -88,7 +97,15 @@ def test_state_file_disabled_forces_mtime_only(io_dirs):
 
     cp = run_container(
         mounts=mounts,
-        args=["--from-input", "--stable-seconds", "0", "--state-file", "disabled", "--log-level", "info"],
+        args=[
+            "--from-input",
+            "--stable-seconds",
+            "0",
+            "--state-file",
+            "disabled",
+            "--log-level",
+            "info",
+        ],
         capture_output=True,
         envs=envs,
     )
@@ -112,7 +129,15 @@ def test_state_file_unwritable_fallback_to_mtime_only(io_dirs):
 
     cp = run_container(
         mounts=mounts,
-        args=["--from-input", "--stable-seconds", "0", "--state-file", unwritable, "--log-level", "info"],
+        args=[
+            "--from-input",
+            "--stable-seconds",
+            "0",
+            "--state-file",
+            unwritable,
+            "--log-level",
+            "info",
+        ],
         capture_output=True,
     )
 
@@ -121,6 +146,10 @@ def test_state_file_unwritable_fallback_to_mtime_only(io_dirs):
     # We expect a warning about not writable and a final "State path: disabled"
     # (logger messages are prefixed, so look for substrings)
     joined = (cp.stdout + "\n" + cp.stderr)
-    assert "not writable" in joined.lower() or "State save failed" in joined, f"Expected a warning about unwritable state:\n{joined}"
-    assert "State path: disabled" in joined, f"Expected fallback to disabled (mtime-only):\n{joined}"
+    assert (
+        "not writable" in joined.lower() or "State save failed" in joined
+    ), f"Expected a warning about unwritable state:\n{joined}"
+    assert (
+        "State path: disabled" in joined
+    ), f"Expected fallback to disabled (mtime-only):\n{joined}"
 

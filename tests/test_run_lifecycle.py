@@ -13,7 +13,7 @@ from typing import NoReturn
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import cli, scrub
 from scrubexif.outcomes import OutcomeKind
 
 
@@ -173,7 +173,7 @@ def test_keyboard_interrupt_returns_130_and_emits_one_summary(
         del args, summary
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(scrub, "_run_inner", interrupt_run)
+    monkeypatch.setattr(cli, "_run_inner", interrupt_run)
     args = argparse.Namespace(version=False, quiet=False)
 
     exit_code = scrub._run(args)

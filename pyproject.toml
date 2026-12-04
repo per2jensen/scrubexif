@@ -6,12 +6,17 @@ description = "CLI tool to scrub JPEG metadata and preserve a few technical tags
 authors = [{ name = "Per Jensen", email = "per2jensen@gmail.com" }]
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
+requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 test = [
     "Pillow>=10.0.0",
     "pytest>=7.0",
+]
+dev = [
+    "mypy>=2.4",
+    "ruff>=0.17",
 ]
 
 [build-system]
@@ -25,4 +30,19 @@ packages = ["scrubexif"]
 version = { attr = "scrubexif.__about__.__version__" }
 
 [project.scripts]
-scrub = "scrubexif.scrub:main"
+scrub = "scrubexif.cli:main"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RET", "RUF"]
+# RUF001/RUF002/RUF003: emoji in user-facing output and docstrings are intentional.
+# RUF005: collection-literal concatenation is stylistic and deferred to the split.
+ignore = ["RUF001", "RUF002", "RUF003", "RUF005"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["scrubexif"]

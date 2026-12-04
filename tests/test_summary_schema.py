@@ -17,7 +17,6 @@ from scrubexif.outcomes import (
 )
 from scrubexif.scrub import ScrubSummary, _format_machine_summary
 
-
 EXPECTED_FIELD_ORDER = [
     "schema",
     "total",

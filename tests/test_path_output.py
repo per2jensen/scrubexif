@@ -27,9 +27,8 @@ from pathlib import Path
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import paths, scrub
 from scrubexif.context import ScrubContext
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -57,7 +56,8 @@ def test_format_paths_default_host_only(monkeypatch):
         errors_dir=Path("/photos") / "errors",
         show_container_paths=False,
     )
-    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: "/host/root")
+    # /proc/self/mountinfo cannot be injected on real hardware.
+    monkeypatch.setattr(paths, "_resolve_mount_source", lambda _p: "/host/root")
 
     target = Path("/photos/input/file.jpg")
 
@@ -74,7 +74,7 @@ def test_format_paths_show_container_and_host(monkeypatch):
         errors_dir=Path("/photos") / "errors",
         show_container_paths=True,
     )
-    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: "/host/root")
+    monkeypatch.setattr(paths, "_resolve_mount_source", lambda _p: "/host/root")
 
     target = Path("/photos/input/file.jpg")
 
@@ -104,7 +104,7 @@ def test_format_path_outside_photos_root_resolves_own_mount(monkeypatch):
         show_container_paths=False,
     )
     monkeypatch.setattr(
-        scrub, "_resolve_mount_source",
+        paths, "_resolve_mount_source",
         _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
     )
 
@@ -125,14 +125,20 @@ def test_format_path_outside_photos_root_show_container_and_host(monkeypatch):
         show_container_paths=True,
     )
     monkeypatch.setattr(
-        scrub, "_resolve_mount_source",
+        paths, "_resolve_mount_source",
         _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {"/scrubbed": "/tmp/scrub-test"}),
     )
 
     target = Path("/scrubbed")
 
-    assert scrub._format_path_with_host(target, ctx=ctx) == "/scrubbed (host: /tmp/scrub-test)"
-    assert scrub._format_relative_path_with_host(target, ctx=ctx) == "/scrubbed (host: /tmp/scrub-test)"
+    assert (
+        scrub._format_path_with_host(target, ctx=ctx)
+        == "/scrubbed (host: /tmp/scrub-test)"
+    )
+    assert (
+        scrub._format_relative_path_with_host(target, ctx=ctx)
+        == "/scrubbed (host: /tmp/scrub-test)"
+    )
 
 
 def test_format_path_outside_photos_root_no_mount_falls_back(monkeypatch):
@@ -146,7 +152,7 @@ def test_format_path_outside_photos_root_no_mount_falls_back(monkeypatch):
         show_container_paths=False,
     )
     monkeypatch.setattr(
-        scrub, "_resolve_mount_source",
+        paths, "_resolve_mount_source",
         _mount_resolver(Path("/photos"), "/pj/tmp/scrub", {}),
     )
 
@@ -181,9 +187,8 @@ def test_simple_scrub_output_banner_shows_host_path(tmp_path, monkeypatch, capsy
     )
 
     # Simulate: photos root → /pj/tmp/scrub, output directory → /tmp/scrub-test
-    container_output = Path("/scrubbed")
     monkeypatch.setattr(
-        scrub, "_resolve_mount_source",
+        paths, "_resolve_mount_source",
         _mount_resolver(
             photos_root,
             str(photos_root),
@@ -191,9 +196,7 @@ def test_simple_scrub_output_banner_shows_host_path(tmp_path, monkeypatch, capsy
         ),
     )
 
-    # No JPEGs — we only care about the banner line, not actual scrubbing
-    monkeypatch.setattr(scrub, "find_jpegs_in_dir", lambda *_a, **_kw: [])
-
+    # The output directory does not exist yet, so discovery finds no JPEGs.
     summary = scrub.ScrubSummary()
     scrub.simple_scrub(ctx=ctx, summary=summary, output_explicit=True)
 
@@ -294,7 +297,7 @@ def test_full_pipeline_bind_mount_shows_host_path(monkeypatch):
         show_container_paths=False,
     )
     monkeypatch.setattr(
-        scrub,
+        paths,
         "_resolve_mount_source",
         _mount_resolver(Path("/photos"), "/srv/photos", {}),
     )
@@ -316,7 +319,7 @@ def test_full_pipeline_no_mount_falls_back_to_container_path(monkeypatch):
         errors_dir=Path("/photos") / "errors",
         show_container_paths=False,
     )
-    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
+    monkeypatch.setattr(paths, "_resolve_mount_source", lambda _p: None)
 
     result = scrub._format_path_with_host(Path("/photos/input/file.jpg"), ctx=ctx)
     assert result == "/photos/input/file.jpg"
@@ -341,7 +344,7 @@ def test_format_path_subdir_bind_mount_shows_host_path(monkeypatch):
         show_container_paths=False,
     )
     monkeypatch.setattr(
-        scrub,
+        paths,
         "_resolve_mount_source",
         lambda p: {
             "/photos/input": "/srv/photosync/input/job1",
@@ -350,8 +353,14 @@ def test_format_path_subdir_bind_mount_shows_host_path(monkeypatch):
         }.get(str(p)),
     )
 
-    assert scrub._format_path_with_host(Path("/photos/input"), ctx=ctx) == "/srv/photosync/input/job1"
-    assert scrub._format_path_with_host(Path("/photos/output"), ctx=ctx) == "/mnt/vol/output"
+    assert (
+        scrub._format_path_with_host(Path("/photos/input"), ctx=ctx)
+        == "/srv/photosync/input/job1"
+    )
+    assert (
+        scrub._format_path_with_host(Path("/photos/output"), ctx=ctx)
+        == "/mnt/vol/output"
+    )
     assert scrub._format_path_with_host(Path("/photos/processed"), ctx=ctx) == "/mnt/vol/processed"
 
 
@@ -367,7 +376,7 @@ def test_format_path_subdir_bind_mount_no_root_mount_falls_back(monkeypatch):
         errors_dir=Path("/photos") / "errors",
         show_container_paths=False,
     )
-    monkeypatch.setattr(scrub, "_resolve_mount_source", lambda _p: None)
+    monkeypatch.setattr(paths, "_resolve_mount_source", lambda _p: None)
 
     assert scrub._format_path_with_host(Path("/photos/input"), ctx=ctx) == "/photos/input"
     assert scrub._format_path_with_host(Path("/photos/output"), ctx=ctx) == "/photos/output"
@@ -384,7 +393,7 @@ def test_format_path_subdir_bind_mount_show_container_paths(monkeypatch):
         show_container_paths=True,
     )
     monkeypatch.setattr(
-        scrub,
+        paths,
         "_resolve_mount_source",
         lambda p: {
             "/photos/input": "/srv/photosync/input/job1",

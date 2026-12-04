@@ -3,9 +3,10 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+
 import pytest
 
-from scrubexif import scrub
+from scrubexif import pipeline, scrub
 from scrubexif.context import ScrubContext
 from scrubexif.outcomes import OutcomeKind
 from scrubexif.scrub import ScrubResult
@@ -16,12 +17,19 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 SAMPLE_IMAGE = ASSETS_DIR / "sample_with_exif.jpg"
 
 
-def _run_security_container(args: list[str], mounts: list[str] | None = None) -> subprocess.CompletedProcess:
+def _run_security_container(
+    args: list[str], mounts: list[str] | None = None
+) -> subprocess.CompletedProcess:
     """Utility to run the scrubexif container with standard hardening flags."""
     user_flag = ["--user", str(os.getuid())] if os.getuid() != 0 else []
     mounts = mounts or []
     cmd = [
-        "docker", "run", "--rm", "--read-only", "--security-opt", "no-new-privileges"
+        "docker",
+        "run",
+        "--rm",
+        "--read-only",
+        "--security-opt",
+        "no-new-privileges",
     ] + user_flag + mounts + [IMAGE] + args
     return subprocess.run(cmd, capture_output=True, text=True)
 
@@ -31,7 +39,15 @@ def _run_security_container(args: list[str], mounts: list[str] | None = None) ->
 def test_root_user_blocked_without_allow_root():
     """Ensure container exits with error when run as root without ALLOW_ROOT=1."""
     result = subprocess.run([
-        "docker", "run", "--rm","--read-only", "--security-opt", "no-new-privileges", "--user", "0", IMAGE
+        "docker",
+        "run",
+        "--rm",
+        "--read-only",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        "0",
+        IMAGE,
     ], capture_output=True, text=True)
 
     assert result.returncode != 0, "❌ Container should fail when run as root without ALLOW_ROOT"
@@ -213,7 +229,7 @@ def test_auto_scrub_preserves_occupied_symlink_and_archives_with_new_name(
             reason_code="output_published",
         )
 
-    monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
+    monkeypatch.setattr(pipeline, "scrub_file", fake_scrub_file)
 
     summary = scrub.ScrubSummary()
     scrub.auto_scrub(ctx=ctx, summary=summary, delete_original=False, stable_seconds=0)
@@ -280,7 +296,7 @@ def test_auto_scrub_error_preserves_occupied_symlink_and_archives_with_new_name(
             error_message="simulated failure",
         )
 
-    monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
+    monkeypatch.setattr(pipeline, "scrub_file", fake_scrub_file)
 
     summary = scrub.ScrubSummary()
     scrub.auto_scrub(ctx=ctx, summary=summary, delete_original=False, stable_seconds=0)
@@ -352,7 +368,7 @@ def test_manual_scrub_skips_symlink_input(tmp_path, monkeypatch):
             reason_code="output_published",
         )
 
-    monkeypatch.setattr(scrub, "scrub_file", fake_scrub_file)
+    monkeypatch.setattr(pipeline, "scrub_file", fake_scrub_file)
 
     summary = scrub.ScrubSummary()
     scrub.manual_scrub([link], summary=summary, recursive=False)

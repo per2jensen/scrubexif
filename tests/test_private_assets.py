@@ -333,7 +333,7 @@ def _assert_audit_tag_values_equivalent(
         assert len(actual_values) == len(expected_values), (
             f"{context}: value count changed for {tag_name}"
         )
-        for expected_value, actual_value in zip(expected_values, actual_values):
+        for expected_value, actual_value in zip(expected_values, actual_values, strict=True):
             assert float(actual_value) == pytest.approx(
                 float(expected_value),
                 rel=1e-9,

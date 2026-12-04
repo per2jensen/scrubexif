@@ -101,9 +101,11 @@ def test_get_registry_token_success_returns_token() -> None:
 
 def test_get_registry_token_http_error_raises_system_exit() -> None:
     """Registry authentication failure remains fatal."""
-    with patch("urllib.request.urlopen", side_effect=_http_error(401)):
-        with pytest.raises(SystemExit) as exc:
-            get_registry_token("user", "bad-token", "per2jensen/scrubexif")
+    with (
+        patch("urllib.request.urlopen", side_effect=_http_error(401)),
+        pytest.raises(SystemExit) as exc,
+    ):
+        get_registry_token("user", "bad-token", "per2jensen/scrubexif")
 
     assert exc.value.code == 1
 
@@ -112,9 +114,11 @@ def test_get_registry_token_missing_token_raises_system_exit() -> None:
     """Authentication response without a token is rejected."""
     body = json.dumps({"detail": "missing token"}).encode()
 
-    with patch("urllib.request.urlopen", return_value=_resp(body)):
-        with pytest.raises(SystemExit) as exc:
-            get_registry_token("user", "token", "per2jensen/scrubexif")
+    with (
+        patch("urllib.request.urlopen", return_value=_resp(body)),
+        pytest.raises(SystemExit) as exc,
+    ):
+        get_registry_token("user", "token", "per2jensen/scrubexif")
 
     assert exc.value.code == 1
 
@@ -166,13 +170,15 @@ def test_get_manifest_digest_invalid_digest_raises_system_exit() -> None:
     """A malformed Registry digest is rejected instead of deleted."""
     response = _resp(headers={"Docker-Content-Digest": "not-a-digest"})
 
-    with patch("urllib.request.urlopen", return_value=response):
-        with pytest.raises(SystemExit) as exc:
-            get_manifest_digest(
-                "per2jensen/scrubexif",
-                "0.7.24-2",
-                "registry-token",
-            )
+    with (
+        patch("urllib.request.urlopen", return_value=response),
+        pytest.raises(SystemExit) as exc,
+    ):
+        get_manifest_digest(
+            "per2jensen/scrubexif",
+            "0.7.24-2",
+            "registry-token",
+        )
 
     assert exc.value.code == 1
 
@@ -214,13 +220,15 @@ def test_delete_manifest_http_404_returns_success(
 
 def test_delete_manifest_http_401_raises_system_exit() -> None:
     """Registry authorization failure remains fatal."""
-    with patch("urllib.request.urlopen", side_effect=_http_error(401)):
-        with pytest.raises(SystemExit) as exc:
-            delete_manifest(
-                "per2jensen/scrubexif",
-                DUMMY_DIGEST,
-                "registry-token",
-            )
+    with (
+        patch("urllib.request.urlopen", side_effect=_http_error(401)),
+        pytest.raises(SystemExit) as exc,
+    ):
+        delete_manifest(
+            "per2jensen/scrubexif",
+            DUMMY_DIGEST,
+            "registry-token",
+        )
 
     assert exc.value.code == 1
 
@@ -336,9 +344,11 @@ def test_main_delete_server_failure_propagates(
     monkeypatch.setenv("DOCKERHUB_USER", "user")
     monkeypatch.setenv("DOCKERHUB_TOKEN", "personal-access-token")
 
-    with patch("urllib.request.urlopen", side_effect=responses):
-        with pytest.raises(SystemExit) as exc:
-            main()
+    with (
+        patch("urllib.request.urlopen", side_effect=responses),
+        pytest.raises(SystemExit) as exc,
+    ):
+        main()
 
     assert exc.value.code == 1
 

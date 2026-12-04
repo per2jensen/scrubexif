@@ -6,7 +6,9 @@ import time
 from pathlib import Path
 
 import pytest
+
 from tests._docker import mk_mounts, run_container
+
 from .conftest import create_fake_jpeg
 
 
@@ -28,7 +30,10 @@ def test_unstable_files_are_skipped_without_processing(tmp_path: Path):
     create_fake_jpeg(input_dir / "recent1.jpg", "red")
     create_fake_jpeg(input_dir / "recent2.jpg", "green")
 
-    mounts = mk_mounts(input_dir, output_dir, processed_dir) + ["-v", f"{errors_dir}:/photos/errors"]
+    mounts = mk_mounts(input_dir, output_dir, processed_dir) + [
+        "-v",
+        f"{errors_dir}:/photos/errors",
+    ]
 
     # Set a high gate so fresh files are considered unstable
     envs = {
@@ -72,7 +77,10 @@ def test_old_files_are_processed_when_older_than_gate(tmp_path: Path):
     aged = now - 120
     os.utime(target, (aged, aged))
 
-    mounts = mk_mounts(input_dir, output_dir, processed_dir) + ["-v", f"{errors_dir}:/photos/errors"]
+    mounts = mk_mounts(input_dir, output_dir, processed_dir) + [
+        "-v",
+        f"{errors_dir}:/photos/errors",
+    ]
     envs = {
         "SCRUBEXIF_STABLE_SECONDS": "60",
         "SCRUBEXIF_STATE": "/tmp/.scrubexif_state.nightly.json",

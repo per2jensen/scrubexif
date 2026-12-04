@@ -9,13 +9,13 @@ Integration test that runs scrubexif in auto mode and verifies:
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
+
 from scrubexif.scrub import TAGS_TO_EXTRACT as REQUIRED_TAGS
 
 # Centralized docker helpers (tmpfs + envs + user flag)
@@ -39,7 +39,9 @@ def find_tag(tags: dict, tag: str) -> str | None:
     )
 
 
-def run_scrubexif_container(input_dir: Path, output_dir: Path, processed_dir: Path) -> subprocess.CompletedProcess:
+def run_scrubexif_container(
+    input_dir: Path, output_dir: Path, processed_dir: Path
+) -> subprocess.CompletedProcess:
     mounts = mk_mounts(input_dir, output_dir, processed_dir)
     return run_container(
         mounts=mounts,
@@ -84,7 +86,9 @@ def test_exif_sanitization_auto_mode():
         # ❌ Ensure sensitive tags are fully removed
         keys_lower = [k.lower() for k in tags]
         assert not any("gps" in k for k in keys_lower), "❌ GPS tags should be removed"
-        assert not any("serialnumber" in k for k in keys_lower), "❌ SerialNumber tag should be removed"
+        assert not any(
+            "serialnumber" in k for k in keys_lower
+        ), "❌ SerialNumber tag should be removed"
 
 @pytest.mark.nightly
 @pytest.mark.skipif(not EXIFTOOL, reason="exiftool not installed")
@@ -114,7 +118,7 @@ def test_bulk_auto_mode_scrubs_all_metadata(tmp_path):
             f"-IPTC:Keywords=Confidential-{idx}",
             str(target),
         ]
-        subprocess.run(meta_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(meta_cmd, check=True, capture_output=True)
 
     result = run_scrubexif_container(input_dir, output_dir, processed_dir)
     print(result.stdout)
@@ -123,7 +127,9 @@ def test_bulk_auto_mode_scrubs_all_metadata(tmp_path):
 
     outputs = sorted(output_dir.glob("*.jpg"))
     assert len(outputs) == total, f"Expected {total} scrubbed files, found {len(outputs)}"
-    assert len(list(processed_dir.glob('*.jpg'))) == total, "Originals should be moved to processed/"
+    assert (
+        len(list(processed_dir.glob('*.jpg'))) == total
+    ), "Originals should be moved to processed/"
 
     for file in outputs:
         tags = json.loads(subprocess.check_output([EXIFTOOL, "-j", str(file)], text=True))[0]

@@ -31,7 +31,7 @@ import sys
 import types
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -99,7 +99,7 @@ FAKE_GRYPE_SUMMARY = {
 }
 
 
-def _run(argv: list[str], tmp_path: Path) -> Dict[str, Any]:
+def _run(argv: list[str], tmp_path: Path) -> dict[str, Any]:
     """
     Execute update_build_log.main() with *argv* and return the last entry
     written to the log file.
@@ -120,7 +120,7 @@ def _run(argv: list[str], tmp_path: Path) -> Dict[str, Any]:
 
 
 def _run_with_grype(argv: list[str], tmp_path: Path,
-                    grype_return: Any) -> Dict[str, Any]:
+                    grype_return: Any) -> dict[str, Any]:
     """Like _run but with a custom grype summarise return value."""
     log = tmp_path / "build-history.json"
     full_argv = ["update_build_log.py", "--log", str(log)] + argv
@@ -390,9 +390,12 @@ class TestBuildProvenance:
             str(log),
         ] + _base_argv() + ["--controller-git-rev", "not-a-revision"]
 
-        with _stub_grype(return_value=None), patch.object(sys, "argv", argv):
-            with pytest.raises(SystemExit):
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+        with (
+            _stub_grype(return_value=None),
+            patch.object(sys, "argv", argv),
+            pytest.raises(SystemExit),
+        ):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
 
 
 # ---------------------------------------------------------------------------
@@ -449,18 +452,16 @@ class TestErrorHandling:
         log.write_text("this is not json")
         argv = ["update_build_log.py", "--log", str(log)] + _base_argv()
         with _stub_grype(return_value=None), \
-             patch.object(sys, "argv", argv):
-            with pytest.raises(SystemExit):
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+             patch.object(sys, "argv", argv), pytest.raises(SystemExit):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
 
     def test_non_list_json_raises_systemexit(self, tmp_path):
         log = tmp_path / "build-history.json"
         log.write_text('{"key": "value"}')
         argv = ["update_build_log.py", "--log", str(log)] + _base_argv()
         with _stub_grype(return_value=None), \
-             patch.object(sys, "argv", argv):
-            with pytest.raises(SystemExit):
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+             patch.object(sys, "argv", argv), pytest.raises(SystemExit):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
 
     def test_missing_required_arg_raises_systemexit(self, tmp_path):
         """Omitting --version (required) must cause argparse to exit non-zero."""
@@ -477,9 +478,8 @@ class TestErrorHandling:
             # --version intentionally omitted
         ]
         with _stub_grype(return_value=None), \
-             patch.object(sys, "argv", argv):
-            with pytest.raises(SystemExit):
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+             patch.object(sys, "argv", argv), pytest.raises(SystemExit):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
 
     @pytest.mark.parametrize(
         ("flag", "invalid_version"),
@@ -502,6 +502,5 @@ class TestErrorHandling:
         argv = ["update_build_log.py", "--log", str(log)] + argv_values
 
         with _stub_grype(return_value=None), \
-             patch.object(sys, "argv", argv):
-            with pytest.raises(SystemExit):
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+             patch.object(sys, "argv", argv), pytest.raises(SystemExit):
+            runpy.run_path(str(SCRIPT), run_name="__main__")

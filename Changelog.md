@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Changed
+
+- Completed type annotations on the public API (including `scrub_file`) and
+  typed the stability-state map so `mypy --strict` passes on `scrubexif`.
+- Added Ruff and mypy configuration with a `dev` extras group, then linted and
+  reflowed the package and tests to satisfy Ruff with a 100-column limit.
+- Split the 3,491-line `scrub.py` into focused modules (`paths`, `display`,
+  `publication`, `pipeline`, `discovery`, `modes`, `cli`) with `scrub.py` kept
+  as a backwards-compatible re-export shim and the console entry point moved to
+  `scrubexif.cli:main`.
+- Decomposed `scrub_file()` into destination-resolution, duplicate-policy, and
+  original-removal helpers while keeping the staging/publish loop inline.
+- Removed a vestigial `find_jpegs_in_dir` test stub and documented the remaining
+  monkeypatches (OS-level failure simulation or external-binary isolation).
+
 ### Fixed
 
 - Publication now reports a committed audited output with `published=1` when

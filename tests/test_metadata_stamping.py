@@ -72,7 +72,7 @@ def test_comment_and_copyright_stamped_and_truncated(tmp_path):
         "-Comment=Old JPEG Comment",
         str(src),
     ]
-    subprocess.run(seed_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    subprocess.run(seed_cmd, check=True, capture_output=True)
 
     long_copyright = "C" * (MAX_COPYRIGHT_BYTES + 20)
     long_comment = "M" * (MAX_COMMENT_BYTES + 20)
@@ -105,10 +105,18 @@ def test_comment_and_copyright_stamped_and_truncated(tmp_path):
 
     # Ensure disallowed sections/tags are scrubbed.
     assert "File:Comment" not in tags, "JPEG Comment should be removed"
-    assert not any(k.startswith("Photoshop:") for k in tags), "Photoshop section should be removed"
-    assert not any(k.startswith("Comment:") for k in tags), "Comment section should be removed"
-    assert not any(k.startswith("MakerNotes:") for k in tags), "MakerNotes section should be removed"
-    assert not any(k.lower().startswith("xmp:history") for k in tags), "XMP:History should be removed"
+    assert not any(
+        k.startswith("Photoshop:") for k in tags
+    ), "Photoshop section should be removed"
+    assert not any(
+        k.startswith("Comment:") for k in tags
+    ), "Comment section should be removed"
+    assert not any(
+        k.startswith("MakerNotes:") for k in tags
+    ), "MakerNotes section should be removed"
+    assert not any(
+        k.lower().startswith("xmp:history") for k in tags
+    ), "XMP:History should be removed"
     assert get_tag(tags, "ExifIFD:LensSerialNumber", "EXIF:LensSerialNumber") is None
     assert get_tag(tags, "ExifIFD:OwnerName", "EXIF:OwnerName") is None
     assert get_tag(tags, "ExifIFD:ImageUniqueID", "EXIF:ImageUniqueID") is None

@@ -14,8 +14,8 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Iterable, List, Mapping, Optional
 
 DEFAULT_IMAGE = os.getenv("SCRUBEXIF_IMAGE", "scrubexif:dev")
 BUILD_TIMEOUT = int(os.getenv("SCRUBEXIF_BUILD_TIMEOUT", "900"))  # 15 min
@@ -80,7 +80,8 @@ def ensure_image(image: str = DEFAULT_IMAGE) -> None:
         build_dev_image(image)
         return
     raise RuntimeError(
-        f"Image '{image}' not found locally. Build it (`make dev`) or set SCRUBEXIF_IMAGE to a local tag. "
+        f"Image '{image}' not found locally. Build it (`make dev`) or set "
+        f"SCRUBEXIF_IMAGE to a local tag. "
         f"To enable auto-build in tests, set SCRUBEXIF_AUTOBUILD=1."
     )
 
@@ -105,10 +106,10 @@ def _base_flags() -> list[str]:
 def run_container(
     mounts: Iterable[str] | None = None,
     args: Iterable[str] | None = None,
-    image: Optional[str] = None,
-    envs: Optional[Mapping[str, str]] = None,
+    image: str | None = None,
+    envs: Mapping[str, str] | None = None,
     capture_output: bool = True,
-    entrypoint: Optional[str] = None,
+    entrypoint: str | None = None,
 ):
     img = image or DEFAULT_IMAGE
     ensure_image(img)
@@ -121,7 +122,7 @@ def run_container(
     # Give the container a writable state file by default; tests can override or disable
     effective_envs.setdefault("SCRUBEXIF_STATE", "/tmp/.scrubexif_state.test.json")
 
-    cmd: List[str] = ["docker", "run"] + _base_flags()
+    cmd: list[str] = ["docker", "run"] + _base_flags()
 
     # envs
     for k, v in effective_envs.items():

@@ -21,11 +21,11 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
-from typing import List
 
 import pytest
 
 from tests._docker import mk_mounts, run_container
+
 from .conftest import create_fake_jpeg
 
 pytestmark = [pytest.mark.soak, pytest.mark.docker]
@@ -55,7 +55,10 @@ def test_real_time_soak(tmp_path: Path):
     for d in (input_dir, output_dir, processed_dir, errors_dir):
         d.mkdir()
 
-    mounts = mk_mounts(input_dir, output_dir, processed_dir) + ["-v", f"{errors_dir}:/photos/errors"]
+    mounts = mk_mounts(input_dir, output_dir, processed_dir) + [
+        "-v",
+        f"{errors_dir}:/photos/errors",
+    ]
     envs = {
         # NOTE: we use a non-zero stability window for a true soak
         "SCRUBEXIF_STABLE_SECONDS": str(stable),

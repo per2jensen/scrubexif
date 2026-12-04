@@ -10,7 +10,6 @@ import pytest
 from tests._docker import mk_mounts, run_container
 from tests.conftest import create_fake_jpeg
 
-
 pytestmark = [pytest.mark.docker, pytest.mark.integration]
 
 

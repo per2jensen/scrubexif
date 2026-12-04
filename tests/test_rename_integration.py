@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-import scrubexif.scrub as scrub
+from scrubexif import publication
 from scrubexif.outcomes import OutcomeKind
-from scrubexif.scrub import main, scrub_file
 from scrubexif.rename_planner import RenamePlanLimits, build_rename_plan
+from scrubexif.scrub import main, scrub_file
 
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -546,7 +546,7 @@ def test_clean_inline_publication_race_reuses_scrubbed_temp_and_continues(
     shutil.copy(FIXTURE_WITH_EXIF, src)
     generated = iter(("initial", "replacement"))
     published_temp_paths: list[Path] = []
-    real_publish = scrub._publish_no_clobber
+    real_publish = publication._publish_no_clobber
 
     monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     # Random collisions cannot be triggered deterministically through real entropy.
@@ -562,7 +562,7 @@ def test_clean_inline_publication_race_reuses_scrubbed_temp_and_continues(
             destination.write_bytes(b"active-filesystem")
         real_publish(temp_output, destination)
 
-    monkeypatch.setattr(scrub, "_publish_no_clobber", publish_with_one_race)
+    monkeypatch.setattr(publication, "_publish_no_clobber", publish_with_one_race)
 
     rc = main(["--clean-inline", "--rename", "%r11", str(src)])
 
@@ -589,7 +589,7 @@ def test_clean_inline_continuous_publication_collisions_stop_safely(
         tmp_path / f"replacement-{index}.jpg"
         for index in range(1, 5)
     )
-    real_publish = scrub._publish_no_clobber
+    real_publish = publication._publish_no_clobber
 
     # Repeated publication races cannot be triggered reliably on a real filesystem.
     def publish_with_continuous_race(temp_output: Path, destination: Path) -> None:
@@ -601,7 +601,7 @@ def test_clean_inline_continuous_publication_collisions_stop_safely(
         """Return the next replacement destination for the race simulation."""
         return next(destinations)
 
-    monkeypatch.setattr(scrub, "_publish_no_clobber", publish_with_continuous_race)
+    monkeypatch.setattr(publication, "_publish_no_clobber", publish_with_continuous_race)
 
     result = scrub_file(
         src,

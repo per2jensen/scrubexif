@@ -7,8 +7,6 @@ import logging
 import tempfile
 from pathlib import Path
 
-import pytest
-
 from scrubexif import state
 
 
@@ -52,7 +50,10 @@ def test_resolve_state_env_unwritable_disables_state(tmp_path, monkeypatch, capl
     env_path.parent.chmod(0o700)
 
     assert resolved is None
-    assert any("SCRUBEXIF_STATE" in rec.message and "not writable" in rec.message for rec in caplog.records)
+    assert any(
+        "SCRUBEXIF_STATE" in rec.message and "not writable" in rec.message
+        for rec in caplog.records
+    )
 
 
 def test_resolve_state_auto_falls_back_to_tmp(monkeypatch, caplog):
@@ -75,13 +76,17 @@ def test_resolve_state_auto_falls_back_to_tmp(monkeypatch, caplog):
     resolved = state.resolve_state_path()
 
     assert resolved == tmp_path
-    assert any("auto-selected" in rec.message and str(tmp_path) in rec.message for rec in caplog.records)
+    assert any(
+        "auto-selected" in rec.message and str(tmp_path) in rec.message
+        for rec in caplog.records
+    )
 
 
 def test_resolve_state_auto_disabled_when_no_candidates(monkeypatch, caplog):
     """Without env and no writable defaults, resolver should disable state with warning."""
     _reset_scrub_logger()
     monkeypatch.setenv("SCRUBEXIF_STATE", "")
+    # Both container defaults are unwritable only in a real container; fake the probe.
     monkeypatch.setattr(state, "_validate_writable_path", lambda _p: None)
     caplog.set_level(logging.WARNING, logger="scrubexif")
 

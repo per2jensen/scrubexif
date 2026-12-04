@@ -6,13 +6,14 @@ Integration test that runs the actual Docker container on sample images.
 ✔ Verifies ExposureTime (and other key tags) are retained
 """
 
+import json
 import os
 import shutil
 import subprocess
-import json
-import pytest
 import uuid
 from pathlib import Path
+
+import pytest
 
 from ._docker import mk_mounts, run_container  # centralize docker flags/envs
 
@@ -78,7 +79,7 @@ def inspect_exif_container(file: Path) -> list[str]:
 
 def assert_no_gps_tags(lines: list[str]):
     offending = [line for line in lines if "gps" in line and not line.startswith("directory")]
-    assert not offending, f"❌ GPS tags still present:\n" + "\n".join(offending)
+    assert not offending, "❌ GPS tags still present:\n" + "\n".join(offending)
 
 
 def test_sample_image_contains_gps_data():
@@ -99,7 +100,9 @@ def test_gps_removed_and_exposure_retained(setup_test_env):
     scrubbed = output_dir / original.name
     lines = inspect_exif_host(scrubbed)
     assert_no_gps_tags(lines)
-    assert any("exposure time" in line for line in lines), "❌ Missing ExposureTime in scrubbed file"
+    assert any(
+        "exposure time" in line for line in lines
+    ), "❌ Missing ExposureTime in scrubbed file"
 
 
 def test_output_file_has_no_gps_tag(setup_test_env):
@@ -107,8 +110,12 @@ def test_output_file_has_no_gps_tag(setup_test_env):
     run_scrubexif_container(input_dir, output_dir, processed_dir)
 
     scrubbed = output_dir / original.name
-    output = subprocess.run(["exiftool", str(scrubbed)], capture_output=True, text=True)
-    assert "gps position" not in output.stdout.lower(), "❌ 'GPS Position' still present in scrubbed output"
+    output = subprocess.run(
+        ["exiftool", str(scrubbed)], capture_output=True, text=True
+    )
+    assert (
+        "gps position" not in output.stdout.lower()
+    ), "❌ 'GPS Position' still present in scrubbed output"
 
 
 def test_scrubbed_output_exists_and_is_jpeg(setup_test_env):
@@ -134,7 +141,6 @@ def test_no_gps_keys_remain(setup_test_env):
     input_dir, output_dir, processed_dir, original = setup_test_env
     run_scrubexif_container(input_dir, output_dir, processed_dir)
 
-    scrubbed = output_dir / original.name
     cp = run_container(
         image=IMAGE_TAG,
         entrypoint="exiftool",

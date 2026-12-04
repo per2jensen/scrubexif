@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from .renaming import resolve_rename
@@ -65,22 +66,26 @@ class RenamePlanLimits:
             "max_database_bytes": self.max_database_bytes,
             "sqlite_cache_kib": self.sqlite_cache_kib,
         }
-        for name, value in integer_values.items():
-            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                raise ValueError(f"{name} must be a positive integer")
+        for field_name, integer_value in integer_values.items():
+            if (
+                not isinstance(integer_value, int)
+                or isinstance(integer_value, bool)
+                or integer_value <= 0
+            ):
+                raise ValueError(f"{field_name} must be a positive integer")
 
         numeric_values = {
             "max_seconds": self.max_seconds,
             "progress_seconds": self.progress_seconds,
         }
-        for name, value in numeric_values.items():
+        for field_name, numeric_value in numeric_values.items():
             if (
-                not isinstance(value, (int, float))
-                or isinstance(value, bool)
-                or value <= 0
-                or not math.isfinite(value)
+                not isinstance(numeric_value, (int, float))
+                or isinstance(numeric_value, bool)
+                or numeric_value <= 0
+                or not math.isfinite(numeric_value)
             ):
-                raise ValueError(f"{name} must be a positive number")
+                raise ValueError(f"{field_name} must be a positive number")
 
 
 @dataclass(frozen=True)
@@ -405,7 +410,8 @@ def resolve_unique_destination(
         if attempt == max_rerolls:
             counter["n"] = initial_counter
             raise RenamePlanningError(
-                f"Unable to generate a collision-free name after {max_rerolls} re-rolls: {candidate}"
+                f"Unable to generate a collision-free name after {max_rerolls} "
+                f"re-rolls: {candidate}"
             )
 
     raise AssertionError("collision retry loop terminated unexpectedly")
@@ -457,12 +463,14 @@ def _check_resources(
     database_bytes = _database_size(database_path)
     if elapsed > limits.max_seconds:
         raise RenamePlanningError(
-            f"Rename planning exceeded {limits.max_seconds:g} seconds during {phase}. No files were modified."
+            f"Rename planning exceeded {limits.max_seconds:g} seconds during {phase}. "
+            "No files were modified."
         )
     if database_bytes > limits.max_database_bytes:
         raise RenamePlanningError(
             "Rename planning temporary database exceeded "
-            f"{limits.max_database_bytes // (1024 * 1024)} MiB during {phase}. No files were modified."
+            f"{limits.max_database_bytes // (1024 * 1024)} MiB during {phase}. "
+            "No files were modified."
         )
     if now - last_progress_at >= limits.progress_seconds:
         print(
@@ -524,17 +532,17 @@ def build_rename_plan(
         raise ValueError("counter['n'] must be a non-negative integer")
     if not isinstance(limits, RenamePlanLimits):
         raise ValueError("limits must be a RenamePlanLimits instance")
-    if temporary_directory is not None:
-        if not isinstance(temporary_directory, Path) or not temporary_directory.is_dir():
-            raise ValueError("temporary_directory must be an existing directory or None")
+    if (
+        temporary_directory is not None
+        and (not isinstance(temporary_directory, Path) or not temporary_directory.is_dir())
+    ):
+        raise ValueError("temporary_directory must be an existing directory or None")
 
-    mkstemp_arguments: dict[str, object] = {
-        "prefix": "scrubexif-rename-plan-",
-        "suffix": ".sqlite3",
-    }
-    if temporary_directory is not None:
-        mkstemp_arguments["dir"] = temporary_directory
-    descriptor, raw_database_path = tempfile.mkstemp(**mkstemp_arguments)
+    descriptor, raw_database_path = tempfile.mkstemp(
+        prefix="scrubexif-rename-plan-",
+        suffix=".sqlite3",
+        dir=temporary_directory,
+    )
     os.close(descriptor)
     database_path = Path(raw_database_path)
     connection: sqlite3.Connection | None = None
@@ -586,7 +594,8 @@ def build_rename_plan(
             count += 1
             if count > limits.max_files:
                 raise RenamePlanningError(
-                    f"Rename planning exceeded the {limits.max_files:,}-file limit. No files were modified."
+                    f"Rename planning exceeded the {limits.max_files:,}-file limit. "
+                    "No files were modified."
                 )
             if count % _COMMIT_INTERVAL == 0:
                 connection.commit()
@@ -623,11 +632,19 @@ def build_rename_plan(
             destination_directory = output_directory or source_path.parent
             counter_start = counter.get("n", 0)
 
-            def is_collision(candidate: Path) -> bool:
+            def is_collision(
+                candidate: Path,
+                connection: sqlite3.Connection,
+                source_key: str,
+                row_id: int,
+            ) -> bool:
                 """Check the filesystem and both planning indexes.
 
                 Args:
                     candidate: Proposed destination.
+                    connection: Open planning database.
+                    source_key: Normalized key of the source being planned.
+                    row_id: Database row id of the source being planned.
 
                 Returns:
                     True when the destination is unavailable.
@@ -653,12 +670,18 @@ def build_rename_plan(
                 ).fetchone()
                 return destination_collision is not None
 
+            collision_checker = partial(
+                is_collision,
+                connection=connection,
+                source_key=source_key,
+                row_id=row_id,
+            )
             destination_path = resolve_unique_destination(
                 rename_format,
                 source_path,
                 destination_directory,
                 counter,
-                is_collision,
+                collision_checker,
             )
             connection.execute(
                 """

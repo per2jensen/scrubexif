@@ -11,7 +11,6 @@ from fractions import Fraction
 from pathlib import Path
 from types import MappingProxyType
 
-
 MAX_IFD_DEPTH = 8
 MAX_IFD_ENTRIES = 4096
 MAX_TIFF_VALUES = 1_000_000

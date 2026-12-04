@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-
 _REASON_CODE_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import pipeline, scrub
 from scrubexif.context import ScrubContext
 from scrubexif.jpeg_audit import CANONICAL_JFIF_SEGMENT
 from scrubexif.outcomes import (
@@ -17,7 +17,6 @@ from scrubexif.outcomes import (
     SourceDisposition,
 )
 from tests.conftest import create_fake_jpeg
-
 
 SAFE_JPEG_BYTES = (
     b"\xff\xd8"
@@ -181,7 +180,7 @@ def test_scrub_file_skip_leaves_original_untouched(tmp_path, monkeypatch):
         del source_path, kwargs
         staged_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
 
     result = scrub.scrub_file(input_file, output_path=output_dir, on_duplicate="skip")
     summary = scrub.ScrubSummary()
@@ -195,7 +194,9 @@ def test_scrub_file_skip_leaves_original_untouched(tmp_path, monkeypatch):
     assert summary.report.failed == 0
     assert summary.report.published == 0
     assert input_file.read_bytes() == original_bytes, "Original must not be modified"
-    assert existing_output.read_bytes() == SAFE_JPEG_BYTES, "Existing output must not be overwritten"
+    assert (
+        existing_output.read_bytes() == SAFE_JPEG_BYTES
+    ), "Existing output must not be overwritten"
 
 
 def test_scrub_file_duplicate_fail_returns_typed_failure(tmp_path: Path) -> None:
@@ -368,7 +369,7 @@ def test_duplicate_delete_failure_returns_error_without_data_loss(
         del source_path, kwargs
         staged_path.write_bytes(SAFE_JPEG_BYTES)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
 
     try:
         result = scrub.scrub_file(
@@ -521,7 +522,7 @@ def test_scrub_file_publication_cleanup_failure_reports_published_fact(
             raise PermissionError("simulated post-link cleanup failure")
         original_unlink(path, missing_ok=missing_ok)
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", fake_pipeline)
     monkeypatch.setattr(Path, "unlink", fail_publish_cleanup)
 
     result = scrub.scrub_file(source, output_path=output_directory)
@@ -664,7 +665,7 @@ def test_silent_pipeline_privacy_failure_is_rejected_before_publication(
         del kwargs
         output_path.write_bytes(input_path.read_bytes())
 
-    monkeypatch.setattr(scrub, "_do_scrub_pipeline", copy_unscrubbed_source)
+    monkeypatch.setattr(pipeline, "_do_scrub_pipeline", copy_unscrubbed_source)
 
     result = scrub.scrub_file(
         source,

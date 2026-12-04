@@ -8,10 +8,11 @@ Tests for scrubexif clean-inline mode.
 - Using -r and --recursive
 """
 
-import subprocess
-import shutil
 import os
+import shutil
+import subprocess
 from pathlib import Path
+
 import pytest
 
 from scrubexif import scrub
@@ -33,7 +34,7 @@ def sample_files(tmp_path):
     return dst1, dst2
 
 
-def run_container_manual(args: list[str], mounts: list[str] = None):
+def run_container_manual(args: list[str], mounts: list[str] | None = None):
     """Run scrubexif container in clean-inline mode."""
     user_flag = ["--user", str(os.getuid())] if os.getuid() != 0 else []
     mounts = mounts or []
@@ -103,7 +104,10 @@ def test_manual_mode_hard_link_aliases_are_both_scrubbed(tmp_path: Path) -> None
 
 @pytest.mark.docker
 def test_manual_mode_no_files(tmp_path):
-    result = run_container_manual(["--clean-inline", "--log-level", "debug"], mounts=["-v", f"{tmp_path}:/photos"])
+    result = run_container_manual(
+        ["--clean-inline", "--log-level", "debug"],
+        mounts=["-v", f"{tmp_path}:/photos"],
+    )
     assert result.returncode == 0
     assert "⚠️ No files provided" in result.stdout or "⚠️ No JPEGs matched" in result.stdout
 
@@ -114,7 +118,10 @@ def test_manual_mode_recursive_short_flag(tmp_path):
     sub.mkdir()
     shutil.copy(SAMPLE_IMG, sub / "img.jpg")
 
-    result = run_container_manual(["--clean-inline", "--log-level", "debug",  "-r", "/photos"], mounts=["-v", f"{tmp_path}:/photos"])
+    result = run_container_manual(
+        ["--clean-inline", "--log-level", "debug", "-r", "/photos"],
+        mounts=["-v", f"{tmp_path}:/photos"],
+    )
     assert result.returncode == 0
     assert "✅ Saved scrubbed file" in result.stdout
 
@@ -125,7 +132,10 @@ def test_manual_mode_recursive_long_flag(tmp_path):
     sub.mkdir()
     shutil.copy(SAMPLE_IMG, sub / "img.jpg")
 
-    result = run_container_manual(["--clean-inline", "--log-level", "debug", "--recursive", "/photos"], mounts=["-v", f"{tmp_path}:/photos"])
+    result = run_container_manual(
+        ["--clean-inline", "--log-level", "debug", "--recursive", "/photos"],
+        mounts=["-v", f"{tmp_path}:/photos"],
+    )
     assert result.returncode == 0
     assert "✅ Saved scrubbed file" in result.stdout
 
@@ -422,11 +432,17 @@ def test_manual_mode_default_dir(tmp_path):
     (subdir / "two.jpg").write_bytes(SAMPLE_BYTES)
 
     # Test without -r (should only scrub top-level image)
-    result = run_container_manual(["--clean-inline", "--log-level", "debug"], mounts=["-v", f"{tmp_path}:/photos"])
+    result = run_container_manual(
+        ["--clean-inline", "--log-level", "debug"],
+        mounts=["-v", f"{tmp_path}:/photos"],
+    )
     assert "one.jpg" in result.stdout
     assert "two.jpg" not in result.stdout
 
     # Test with -r (should scrub both)
-    result = run_container_manual(["--clean-inline", "--log-level", "debug", "-r"], mounts=["-v", f"{tmp_path}:/photos"])
+    result = run_container_manual(
+        ["--clean-inline", "--log-level", "debug", "-r"],
+        mounts=["-v", f"{tmp_path}:/photos"],
+    )
     assert "one.jpg" in result.stdout
     assert "two.jpg" in result.stdout

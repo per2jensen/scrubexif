@@ -131,7 +131,9 @@ def test_corrupted_inputs_moved_to_processed(tmp_path: Path) -> None:
     output_names = {path.name for path in output_dir.iterdir()}
     assert output_names == good_names, "Output must contain exactly the scrubbed valid files"
 
-    assert not any((tmp_path / "input").iterdir()), "Input directory should be emptied after processing"
+    assert not any(
+        (tmp_path / "input").iterdir()
+    ), "Input directory should be emptied after processing"
     assert not any(errors_dir.iterdir()), "No files should be moved to errors/"
 
     stdout = cp.stdout or ""

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scrubexif import scrub
+from scrubexif import publication, scrub
 from scrubexif.context import ScrubContext
 from scrubexif.outcomes import OutcomeKind
 from tests.conftest import create_fake_jpeg
@@ -44,7 +44,10 @@ def test_archive_no_clobber_uses_original_name_when_available(tmp_path: Path) ->
     assert archived == archive_directory / "photo.jpg"
     assert archived.read_bytes() == b"original"
     assert not source.exists()
-    assert not any(path.name.startswith(".scrubexif_archive_") for path in archive_directory.iterdir())
+    assert not any(
+        path.name.startswith(".scrubexif_archive_")
+        for path in archive_directory.iterdir()
+    )
 
 
 def test_archive_no_clobber_collision_preserves_existing_and_rerolls(
@@ -134,7 +137,7 @@ def test_archive_no_clobber_publish_failure_preserves_source_and_cleans_temp(
         del temp_output, destination
         raise PermissionError("simulated archive publication failure")
 
-    monkeypatch.setattr(scrub, "_publish_no_clobber", fail_publication)
+    monkeypatch.setattr(publication, "_publish_no_clobber", fail_publication)
 
     with pytest.raises(scrub.ArchiveError, match="simulated archive publication failure"):
         scrub._archive_no_clobber(source, archive_directory)
@@ -276,7 +279,7 @@ def test_auto_finalization_archive_failure_records_one_published_failure(
         del source_path, archive_directory
         raise scrub.ArchiveError("simulated archive failure")
 
-    monkeypatch.setattr(scrub, "_archive_no_clobber", fail_archive)
+    monkeypatch.setattr(publication, "_archive_no_clobber", fail_archive)
     summary = scrub.ScrubSummary()
     result = scrub.ScrubResult(
         input_path=source,
@@ -298,7 +301,9 @@ def test_auto_finalization_archive_failure_records_one_published_failure(
     assert summary.errors == 1
 
 
-def test_duplicate_move_preserves_occupied_errors_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_duplicate_move_preserves_occupied_errors_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Duplicate archival never replaces an existing errors-directory entry."""
     input_directory = tmp_path / "input"
     seed_directory = tmp_path / "seed"

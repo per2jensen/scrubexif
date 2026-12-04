@@ -268,20 +268,19 @@ class DiscoveredInput:
             raise ValueError("path_key must be a non-empty string")
         if not isinstance(self.classification, InputClassification):
             raise ValueError("classification must be an InputClassification")
-        if self.filesystem_identity is not None:
-            if (
-                not isinstance(self.filesystem_identity, tuple)
-                or len(self.filesystem_identity) != 2
-                or any(
-                    not isinstance(value, int)
-                    or isinstance(value, bool)
-                    or value < 0
-                    for value in self.filesystem_identity
-                )
-            ):
-                raise ValueError(
-                    "filesystem_identity must contain non-negative device and inode"
-                )
+        if self.filesystem_identity is not None and (
+            not isinstance(self.filesystem_identity, tuple)
+            or len(self.filesystem_identity) != 2
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 0
+                for value in self.filesystem_identity
+            )
+        ):
+            raise ValueError(
+                "filesystem_identity must contain non-negative device and inode"
+            )
         if self.skip_reason is not None:
             validate_reason_code(self.skip_reason)
             if self.classification is not InputClassification.ELIGIBLE_JPEG:
@@ -355,14 +354,16 @@ def _scrub_result_to_file_outcome(
         "existing_output_unsafe",
     }:
         phase = ProcessingPhase.VERIFICATION
-    elif result.reason_code in publication_cleanup_reasons:
-        phase = ProcessingPhase.PUBLICATION
-    elif result.kind is OutcomeKind.SCRUBBED or result.reason_code in {
-        "destination_appeared",
-        "destination_symlink",
-        "rename_destination_appeared",
-        "rename_publication_conflict",
-    }:
+    elif (
+        result.reason_code in publication_cleanup_reasons
+        or result.kind is OutcomeKind.SCRUBBED
+        or result.reason_code in {
+            "destination_appeared",
+            "destination_symlink",
+            "rename_destination_appeared",
+            "rename_publication_conflict",
+        }
+    ):
         phase = ProcessingPhase.PUBLICATION
     if result.reason_code in post_publication_reasons:
         phase = ProcessingPhase.SOURCE_FINALIZATION
