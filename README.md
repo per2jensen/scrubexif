@@ -54,6 +54,10 @@ output-directory modes, existing destination entries are never overwritten.
 
 This is a failure-handling safeguard, **not a guarantee** that an image contains no privacy-sensitive information. Default mode preserves a few selected technical tags and the ICC profile. `--paranoia` removes JPEG APP metadata more aggressively and writes one canonical JFIF APP0 header, but scrubexif does not inspect visible image content, filenames unless `--rename` is used, sidecar files, or unsupported future formats. Always check the command’s exit status before publishing output.
 
+Before stripping metadata in `--paranoia` mode, scrubexif losslessly applies the
+EXIF orientation transform, so a photo does not appear rotated after the
+`Orientation` tag is removed.
+
 > **High-stakes use**: Independently verify the resulting files before publishing or distributing them.
 
 Detailed behavior and CLI reference → [`DETAILS.md`](doc/DETAILS.md)

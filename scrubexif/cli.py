@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from . import modes, paths
+from .__about__ import __version__
 from .context import (
     ScrubContext,
     default_context,
@@ -226,6 +227,7 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         args.log_level = "debug"
 
     setup_logger(args.log_level)
+    log.info("scrubexif %s", __version__)
 
     ctx = default_context()
     ctx = ScrubContext(

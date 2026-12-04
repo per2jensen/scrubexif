@@ -9,10 +9,11 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
-from .jpeg_audit import canonicalize_jfif_app0
+from .jpeg_audit import audit_jpeg, canonicalize_jfif_app0
 from .outcomes import ProcessingPhase
 from .summary import _abort_run
 
@@ -213,21 +214,65 @@ def extract_icc_profile(input_path: Path, icc_path: Path) -> bool:
     return True
 
 
+_ORIENTATION_TRANSFORMS: Mapping[int, tuple[str, ...]] = MappingProxyType({
+    1: (),
+    2: ("-flip", "horizontal"),
+    3: ("-rotate", "180"),
+    4: ("-flip", "vertical"),
+    5: ("-transpose",),
+    6: ("-rotate", "90"),
+    7: ("-transverse",),
+    8: ("-rotate", "270"),
+})
+
+
+def orientation_transform(input_path: Path) -> tuple[str, ...]:
+    """Return jpegtran arguments that normalize the stored EXIF orientation.
+
+    Paranoia scrubbing removes the EXIF ``Orientation`` tag while leaving the
+    pixel data untouched, which would rotate the photo in viewers that rely on
+    that tag. Applying the matching lossless transform first keeps the visible
+    image upright after the tag is gone.
+
+    Args:
+        input_path: Source JPEG to inspect.
+
+    Returns:
+        jpegtran transform arguments, or an empty tuple when the source is
+        already oriented normally or its orientation cannot be determined.
+    """
+    try:
+        audit = audit_jpeg(input_path)
+        values = audit.approved_tag_values().get("Orientation")
+    except (OSError, ValueError):
+        return ()
+    if not values:
+        return ()
+    try:
+        orientation = int(values[0])
+    except (TypeError, ValueError):
+        return ()
+    return _ORIENTATION_TRANSFORMS.get(orientation, ())
+
+
 def run_jpegtran(
     input_path: Path,
     output_path: Path,
     strict: bool = False,
+    transform: tuple[str, ...] = (),
 ) -> None:
     """Discard copyable JPEG metadata with a lossless jpegtran transform.
 
     ``jpegtran -copy none`` discards input APP and COM metadata, while the
     encoder may retain or generate structural markers such as JFIF APP0.
-    The JPEG image coefficients and SOF dimensions are preserved losslessly.
+    Optional lossless transforms (``-rotate``, ``-flip``, ``-transpose``,
+    ``-transverse``) are applied to the pixel data before metadata is dropped.
 
     Args:
         input_path: Source JPEG (not modified).
         output_path: Destination path for the stripped JPEG.
         strict: Whether libjpeg warnings must abort processing immediately.
+        transform: Optional jpegtran transform arguments.
 
     Raises:
         ValueError: If an argument has an invalid type or path.
@@ -239,12 +284,17 @@ def run_jpegtran(
         raise ValueError("output_path must be a pathlib.Path")
     if not isinstance(strict, bool):
         raise ValueError("strict must be a boolean")
+    if not isinstance(transform, tuple) or any(
+        not isinstance(argument, str) for argument in transform
+    ):
+        raise ValueError("transform must be a tuple of jpegtran arguments")
 
     cmd = [
         "jpegtran",
     ]
     if strict:
         cmd.append("-strict")
+    cmd.extend(transform)
     cmd.extend([
         "-copy", "none",
         "-outfile", str(output_path.absolute()),

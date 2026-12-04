@@ -31,6 +31,7 @@ from .metadata_tools import (
     build_tag_writeback_cmd,
     extract_icc_profile,
     extract_wanted_tags,
+    orientation_transform,
     run_jpegtran,
 )
 from .outcomes import (
@@ -87,7 +88,12 @@ def _do_scrub_pipeline(
         RuntimeError: On any subprocess failure.
     """
     if paranoia:
-        run_jpegtran(input_path, output_path, strict=True)
+        run_jpegtran(
+            input_path,
+            output_path,
+            strict=True,
+            transform=orientation_transform(input_path),
+        )
         _canonicalize_paranoia_output(output_path)
         return
 

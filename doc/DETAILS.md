@@ -679,6 +679,12 @@ Removing the ICC profile may degrade color rendering. JPEG structural fields
 remain, and scrubexif does not inspect pixels, sidecars, or filenames unless
 `--rename` is used.
 
+Because `--paranoia` removes the EXIF `Orientation` tag, scrubexif first
+losslessly applies the matching jpegtran orientation transform (rotate, flip,
+transpose, or transverse) so the visible image stays upright after the tag is
+gone. Sources whose orientation is already normal, absent, or unreadable are
+left untransformed.
+
 | Mode         | ICC Profile | Color Fidelity | Metadata policy |
 |--------------|-------------|----------------|-----------------|
 | *(default)*  | Preserved   | Best available | Selected technical tags restored |

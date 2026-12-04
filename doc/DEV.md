@@ -2,6 +2,27 @@
 
 # Various DEV tips
 
+## Linting, typing, and tests
+
+Create a virtual environment and install the development tools:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
+
+Run the gates the same way CI does:
+
+```bash
+.venv/bin/ruff check scrubexif tests
+.venv/bin/mypy scrubexif
+python3 -m pytest -q
+```
+
+`ruff` and `mypy` configuration lives in `pyproject.toml`. The project targets
+Python 3.10+ and enforces 100-column source, a curated Ruff rule set, and
+`mypy --strict` on the `scrubexif` package.
+
 ## Preparing privacy-safe camera fixtures
 
 Real camera JPEGs are the best way to exercise metadata, compression, and IFD

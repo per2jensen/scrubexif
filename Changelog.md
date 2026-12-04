@@ -4,6 +4,8 @@
 
 ### Changed
 
+- The CLI now logs its version at the start of every operational run, so
+  wrapper logs (e.g. Nautilus) record which scrubexif release processed a batch.
 - Completed type annotations on the public API (including `scrub_file`) and
   typed the stability-state map so `mypy --strict` passes on `scrubexif`.
 - Added Ruff and mypy configuration with a `dev` extras group, then linted and
@@ -24,6 +26,9 @@
 
 ### Fixed
 
+- Paranoia scrubbing now losslessly normalizes EXIF orientation before
+  stripping metadata, so photos whose display depended on the Orientation tag
+  no longer appear rotated after scrubbing.
 - The wheel now discovers the `scrubexif.modes` subpackage, so the rebuilt
   container image imports `scrubexif.scrub` instead of failing with a missing
   `modes` module.
@@ -36,6 +41,8 @@
 
 ### Tests
 
+- Added orientation-normalization tests covering all eight EXIF orientations,
+  absent and unparseable orientation handling, and paranoia dimension checks.
 - Replaced replaceable OS-operation monkeypatch tests with real filesystem,
   PATH, subprocess, parser, and injected-runner conditions, retaining only the
   four ``Path.unlink`` failures that cannot be triggered portably on a real
