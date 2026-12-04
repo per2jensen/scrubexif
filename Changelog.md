@@ -14,11 +14,19 @@
   `scrubexif.cli:main`.
 - Decomposed `scrub_file()` into destination-resolution, duplicate-policy, and
   original-removal helpers while keeping the staging/publish loop inline.
+- Split the staging/publish loop into audit-existing, stage-scrubbed, and
+  publish-staged helpers, bringing `scrub_file()` down to 265 lines, with new
+  physical positive/negative tests for each helper.
+- Turned `modes.py` into a `modes/` package (`auto`, `simple`, `manual`, and a
+  shared `preview` module) with `__init__` re-exporting the public mode names.
 - Removed a vestigial `find_jpegs_in_dir` test stub and documented the remaining
   monkeypatches (OS-level failure simulation or external-binary isolation).
 
 ### Fixed
 
+- The wheel now discovers the `scrubexif.modes` subpackage, so the rebuilt
+  container image imports `scrubexif.scrub` instead of failing with a missing
+  `modes` module.
 - Publication now reports a committed audited output with `published=1` when
   removing the destination-side temporary file fails after the atomic link,
   instead of misreporting a failed scrub with no publication fact.

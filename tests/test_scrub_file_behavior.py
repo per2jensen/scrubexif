@@ -870,3 +870,176 @@ def test_extract_wanted_tags_rejects_unrequested_keys(
 
     with pytest.raises(RuntimeError, match="unexpected keys: GPSLatitude"):
         scrub.extract_wanted_tags(source, runner=return_unrequested_tag)
+
+
+def test_publish_staged_output_no_clobber_publishes_and_removes_temp(
+    tmp_path: Path,
+) -> None:
+    """The staged file is atomically linked into place and its temp removed."""
+    destination_directory = tmp_path / "out"
+    destination_directory.mkdir()
+    temp_output = destination_directory / ".scrubexif_tmp"
+    temp_output.write_bytes(b"scrubbed")
+    destination = destination_directory / "photo.jpg"
+
+    published, stem = pipeline._publish_staged_output(
+        temp_output,
+        destination,
+        tmp_path / "source.jpg",
+        in_place=False,
+        rename_requested=False,
+        rename_stem=None,
+        reassign_late_destination=lambda path: path,
+    )
+
+    assert published == destination
+    assert stem is None
+    assert destination.read_bytes() == b"scrubbed"
+    assert not temp_output.exists()
+
+
+def test_publish_staged_output_in_place_replaces_source(tmp_path: Path) -> None:
+    """In-place publication replaces the source bytes via os.replace."""
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"old")
+    temp_output = tmp_path / ".scrubexif_tmp"
+    temp_output.write_bytes(b"new")
+
+    published, _ = pipeline._publish_staged_output(
+        temp_output,
+        source,
+        source,
+        in_place=True,
+        rename_requested=False,
+        rename_stem=None,
+        reassign_late_destination=lambda path: path,
+    )
+
+    assert published == source
+    assert source.read_bytes() == b"new"
+    assert not temp_output.exists()
+
+
+def test_publish_staged_output_non_rename_collision_raises(tmp_path: Path) -> None:
+    """A non-rename destination that appeared concurrently is never overwritten."""
+    destination_directory = tmp_path / "out"
+    destination_directory.mkdir()
+    temp_output = destination_directory / ".scrubexif_tmp"
+    temp_output.write_bytes(b"scrubbed")
+    destination = destination_directory / "photo.jpg"
+    destination.write_bytes(b"existing")
+
+    with pytest.raises(FileExistsError):
+        pipeline._publish_staged_output(
+            temp_output,
+            destination,
+            tmp_path / "source.jpg",
+            in_place=False,
+            rename_requested=False,
+            rename_stem=None,
+            reassign_late_destination=lambda path: path,
+        )
+
+    assert destination.read_bytes() == b"existing"
+    assert temp_output.exists()
+
+
+def test_duplicate_policy_result_skip_returns_unchanged(tmp_path: Path) -> None:
+    """The skip policy reports a handled duplicate without touching either file."""
+    source = tmp_path / "source.jpg"
+    source.write_bytes(b"original")
+    destination = tmp_path / "out.jpg"
+    destination.write_bytes(b"existing")
+    digest = "a" * 64
+
+    result = pipeline._duplicate_policy_result(
+        source,
+        destination,
+        digest,
+        digest,
+        "skip",
+        _context(tmp_path),
+    )
+
+    assert result.kind is OutcomeKind.DUPLICATE_HANDLED
+    assert result.reason_code == "duplicate_unchanged"
+    assert source.read_bytes() == b"original"
+    assert destination.read_bytes() == b"existing"
+
+
+def test_duplicate_policy_result_unsupported_policy_raises(tmp_path: Path) -> None:
+    """An unsupported duplicate policy fails fast rather than silently proceeding."""
+    with pytest.raises(ValueError, match="Unsupported duplicate policy"):
+        pipeline._duplicate_policy_result(
+            tmp_path / "source.jpg",
+            tmp_path / "out.jpg",
+            "a" * 64,
+            "a" * 64,
+            "discard",
+            _context(tmp_path),
+        )
+
+
+def test_audit_existing_destination_valid_returns_digest(tmp_path: Path) -> None:
+    """A policy-clean destination yields a 64-character SHA-256 digest."""
+    source = tmp_path / "source.jpg"
+    source.write_bytes(b"original")
+    destination = tmp_path / "out.jpg"
+    destination.write_bytes(SAFE_JPEG_BYTES)
+
+    digest = pipeline._audit_existing_destination(
+        destination,
+        source,
+        paranoia=True,
+        copyright_text=None,
+        comment_text=None,
+        ctx=_context(tmp_path),
+    )
+
+    assert isinstance(digest, str)
+    assert len(digest) == 64
+    assert all(character in "0123456789abcdef" for character in digest)
+
+
+def test_audit_existing_destination_unsafe_returns_failure(tmp_path: Path) -> None:
+    """A destination that violates the scrub policy fails closed."""
+    source = tmp_path / "source.jpg"
+    source.write_bytes(b"original")
+    destination = tmp_path / "out.jpg"
+    destination.write_bytes(SAMPLE_IMAGE.read_bytes())
+
+    result = pipeline._audit_existing_destination(
+        destination,
+        source,
+        paranoia=True,
+        copyright_text=None,
+        comment_text=None,
+        ctx=_context(tmp_path),
+    )
+
+    assert isinstance(result, scrub.ScrubResult)
+    assert result.kind is OutcomeKind.FAILED
+    assert result.reason_code == "existing_output_unsafe"
+
+
+def test_stage_scrubbed_output_paranoia_stages_path(tmp_path: Path) -> None:
+    """Paranoia staging produces an owned destination-filesystem path."""
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(SAMPLE_IMAGE.read_bytes())
+    destination = tmp_path / "out.jpg"
+
+    staged = pipeline._stage_scrubbed_output(
+        source,
+        destination,
+        existing_digest=None,
+        in_place=False,
+        paranoia=True,
+        copyright_text=None,
+        comment_text=None,
+        on_duplicate="move",
+        ctx=_context(tmp_path),
+    )
+
+    assert isinstance(staged, Path)
+    assert staged.is_file()
+    staged.unlink()

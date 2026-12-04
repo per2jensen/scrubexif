@@ -23,11 +23,12 @@ dev = [
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["scrubexif"]
-
 [tool.setuptools.dynamic]
 version = { attr = "scrubexif.__about__.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["scrubexif*"]
 
 [project.scripts]
 scrub = "scrubexif.cli:main"

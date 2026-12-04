@@ -466,79 +466,43 @@ def scrub_file(
     try:
         existing_digest: str | None = None
         if existing_destination:
-            try:
-                existing_digest = _audit_scrubbed_output(
-                    output_file,
-                    paranoia,
-                    copyright_text,
-                    comment_text, ctx=ctx
-                )
-            except (RuntimeError, ValueError) as exc:
-                err_msg = f"Existing output failed privacy audit: {exc}"
-                print(f"❌ {err_msg}: {_format_path_with_host(output_file, ctx=ctx)}")
-                print(
-                    "🛡️ Incoming source left untouched: "
-                    f"{_format_path_with_host(input_path, ctx=ctx)}"
-                )
-                return ScrubResult(
-                    input_path=input_path,
-                    output_path=output_file,
-                    kind=OutcomeKind.FAILED,
-                    reason_code="existing_output_unsafe",
-                    error_message=err_msg,
-                )
-
-        with tempfile.TemporaryDirectory(prefix="scrubexif_operation_") as operation_dir:
-            staged_output = Path(operation_dir) / f"scrubbed{input_path.suffix}"
-            _do_scrub_pipeline(
+            audited_destination = _audit_existing_destination(
+                output_file,
                 input_path,
-                staged_output,
-                paranoia=paranoia,
-                copyright_text=copyright_text,
-                comment_text=comment_text,
-            )
-            staged_digest = _audit_scrubbed_output(
-                staged_output,
                 paranoia,
                 copyright_text,
-                comment_text, ctx=ctx
+                comment_text,
+                ctx=ctx,
             )
+            if isinstance(audited_destination, ScrubResult):
+                return audited_destination
+            existing_digest = audited_destination
 
-            if existing_digest is not None:
-                return _duplicate_policy_result(
-                    input_path,
-                    output_file,
-                    existing_digest,
-                    staged_digest,
-                    on_duplicate,
-                    ctx=ctx,
-                )
+        staged = _stage_scrubbed_output(
+            input_path,
+            output_file,
+            existing_digest,
+            in_place,
+            paranoia,
+            copyright_text,
+            comment_text,
+            on_duplicate,
+            ctx=ctx,
+        )
+        if isinstance(staged, ScrubResult):
+            return staged
+        destination_temp = staged
 
-            destination_directory = input_path.parent if in_place else output_file.parent
-            destination_temp = _copy_audited_output_to_destination(
-                staged_output,
-                destination_directory,
-                staged_digest,
-            )
-
-        if destination_temp is None:
-            raise RuntimeError("Destination staging file was not created")
-        publish_temp = destination_temp
-
-        if (in_place and output_file.absolute() != input_path.absolute()) or not in_place:
-            while True:
-                try:
-                    publication._publish_no_clobber(publish_temp, output_file)
-                    destination_temp = None
-                    break
-                except FileExistsError:
-                    if not rename_requested:
-                        raise
-                    output_file = reassign_late_destination(output_file)
-                    rename_stem = output_file.stem
-        elif in_place:
-            os.replace(publish_temp, input_path)
-            destination_temp = None
+        output_file, rename_stem = _publish_staged_output(
+            destination_temp,
+            output_file,
+            input_path,
+            in_place,
+            rename_requested,
+            rename_stem,
+            reassign_late_destination,
+        )
+        destination_temp = None
     except PublicationCleanupError as exc:
         err_msg = str(exc)
         print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
@@ -969,5 +933,151 @@ def _remove_original_after_scrub(
         print(f"🗑️ Deleted original: {_format_path_with_host(input_path, ctx=ctx)}")
 
     return None
+
+
+def _audit_existing_destination(
+    output_file: Path,
+    input_path: Path,
+    paranoia: bool,
+    copyright_text: str | None,
+    comment_text: str | None,
+    ctx: ScrubContext,
+) -> str | ScrubResult:
+    """Audit a pre-existing destination, returning its digest or a failure.
+
+    Args:
+        output_file: Destination that already exists.
+        input_path: Source JPEG being scrubbed.
+        paranoia: Whether the maximum-scrubbing policy is active.
+        copyright_text: Requested copyright stamp, if any.
+        comment_text: Requested comment stamp, if any.
+        ctx: Resolved runtime directories and display flags.
+
+    Returns:
+        Audited digest, or a failure result when the destination is unsafe.
+    """
+    try:
+        return _audit_scrubbed_output(
+            output_file,
+            paranoia,
+            copyright_text,
+            comment_text,
+            ctx=ctx,
+        )
+    except (RuntimeError, ValueError) as exc:
+        err_msg = f"Existing output failed privacy audit: {exc}"
+        print(f"❌ {err_msg}: {_format_path_with_host(output_file, ctx=ctx)}")
+        print(
+            "🛡️ Incoming source left untouched: "
+            f"{_format_path_with_host(input_path, ctx=ctx)}"
+        )
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="existing_output_unsafe",
+            error_message=err_msg,
+        )
+
+
+def _stage_scrubbed_output(
+    input_path: Path,
+    output_file: Path,
+    existing_digest: str | None,
+    in_place: bool,
+    paranoia: bool,
+    copyright_text: str | None,
+    comment_text: str | None,
+    on_duplicate: str | None,
+    ctx: ScrubContext,
+) -> Path | ScrubResult:
+    """Scrub, audit, and stage one file, or return a duplicate decision.
+
+    Args:
+        input_path: Source JPEG.
+        output_file: Intended final destination.
+        existing_digest: Audited digest of a pre-existing destination.
+        in_place: Whether the output replaces the source in place.
+        paranoia: Whether the maximum-scrubbing policy is active.
+        copyright_text: Requested copyright stamp, if any.
+        comment_text: Requested comment stamp, if any.
+        on_duplicate: Active duplicate policy.
+        ctx: Resolved runtime directories and display flags.
+
+    Returns:
+        Owned destination-filesystem staging path, or a terminal duplicate
+        result when the existing destination already matches.
+    """
+    with tempfile.TemporaryDirectory(prefix="scrubexif_operation_") as operation_dir:
+        staged_output = Path(operation_dir) / f"scrubbed{input_path.suffix}"
+        _do_scrub_pipeline(
+            input_path,
+            staged_output,
+            paranoia=paranoia,
+            copyright_text=copyright_text,
+            comment_text=comment_text,
+        )
+        staged_digest = _audit_scrubbed_output(
+            staged_output,
+            paranoia,
+            copyright_text,
+            comment_text,
+            ctx=ctx,
+        )
+        if existing_digest is not None:
+            return _duplicate_policy_result(
+                input_path,
+                output_file,
+                existing_digest,
+                staged_digest,
+                on_duplicate,
+                ctx=ctx,
+            )
+        destination_directory = input_path.parent if in_place else output_file.parent
+        return _copy_audited_output_to_destination(
+            staged_output,
+            destination_directory,
+            staged_digest,
+        )
+
+
+def _publish_staged_output(
+    publish_temp: Path,
+    output_file: Path,
+    input_path: Path,
+    in_place: bool,
+    rename_requested: bool,
+    rename_stem: str | None,
+    reassign_late_destination: Callable[[Path], Path],
+) -> tuple[Path, str | None]:
+    """Publish a staged output, reassigning a late-collision destination.
+
+    Args:
+        publish_temp: Owned staging file on the destination filesystem.
+        output_file: Intended final destination.
+        input_path: Source JPEG.
+        in_place: Whether the output replaces the source in place.
+        rename_requested: Whether late destination reassignment is allowed.
+        rename_stem: Current rename stem, updated after reassignment.
+        reassign_late_destination: Late-collision destination provider.
+
+    Returns:
+        Final destination and rename stem after any late reassignment.
+
+    Raises:
+        FileExistsError: If a non-rename destination appeared concurrently.
+    """
+    if (in_place and output_file.absolute() != input_path.absolute()) or not in_place:
+        while True:
+            try:
+                publication._publish_no_clobber(publish_temp, output_file)
+                return output_file, rename_stem
+            except FileExistsError:
+                if not rename_requested:
+                    raise
+                output_file = reassign_late_destination(output_file)
+                rename_stem = output_file.stem
+    os.replace(publish_temp, input_path)
+    return output_file, rename_stem
 
 
