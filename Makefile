@@ -63,7 +63,7 @@ export SCRUBEXIF_STATE ?= /tmp/.scrubexif_state.test.json
   validate-refresh-source install-refresh-test-dependencies \
   refresh-final refresh-test test-refresh-controller \
   test-release dry-run-release _dryrun-release-internal \
-  log-build-json update-readme-version update-scrub-version update-details-version update-index-html-version \
+  log-build-json update-readme-version update-details-version update-examples-version update-index-html-version \
   push login clean clean-all dev dev-clean dev-nuke paranoia test test-nightly test-soak soak test-full-gate \
   show-labels show-tags help
 
@@ -252,7 +252,7 @@ dry-run-release:
 
 _dryrun-release-internal: check_version
 	@echo "🔧 Building image scrubexif:$(FINAL_VERSION) (dry-run, no push to Docker Hub)"
-	@make FINAL_VERSION=$(FINAL_VERSION) update-scrub-version final verify-labels test-release update-details-version
+	@make FINAL_VERSION=$(FINAL_VERSION) final verify-labels test-release update-details-version
 	@make FINAL_VERSION=$(FINAL_VERSION) verify-cli-version --no-print-directory
 
 
@@ -326,15 +326,6 @@ else
 endif
 
 
-update-scrub-version:
-	@echo "🔄 Updating __version__ in scrub.py to VERSION=$(FINAL_VERSION)"
-	@if sed -i -E 's/^__version__\s*=\s*".*"/__version__ = "$(FINAL_VERSION)"/' scrubexif/scrub.py; then \
-	  echo "✅ scrub.py updated"; \
-	else \
-	  echo "❌ sed command failed — scrub.py not updated"; \
-	  exit 1; \
-	fi
-
 update-details-version:
 	@echo "🔄 Updating version examples in DETAILS.md to VERSION=$(FINAL_VERSION)"
 	@if sed -i -E "s/VERSION=[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+)?;/VERSION=$(FINAL_VERSION);/" doc/DETAILS.md; then \
@@ -350,6 +341,15 @@ update-readme-version:
 	  echo "✅ README.md updated"; \
 	else \
 	  echo "❌ sed command failed — README.md not updated"; \
+	  exit 1; \
+	fi
+
+update-examples-version:
+	@echo "🔄 Updating image examples in EXAMPLES.md to version: $(FINAL_VERSION)"
+	@if sed -i -E 's/per2jensen\/scrubexif:[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+)?/per2jensen\/scrubexif:$(FINAL_VERSION)/g' doc/EXAMPLES.md; then \
+	  echo "✅ EXAMPLES.md updated"; \
+	else \
+	  echo "❌ sed command failed — EXAMPLES.md not updated"; \
 	  exit 1; \
 	fi
 

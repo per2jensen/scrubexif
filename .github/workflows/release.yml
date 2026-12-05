@@ -300,6 +300,7 @@ jobs:
 
           make FINAL_VERSION="${FINAL_VERSION}" update-details-version
           make FINAL_VERSION="${FINAL_VERSION}" update-readme-version
+          make FINAL_VERSION="${FINAL_VERSION}" update-examples-version
           make FINAL_VERSION="${FINAL_VERSION}" update-index-html-version
 
           export BUILD_RUNNER="${{ runner.os }}-${{ runner.arch }}"

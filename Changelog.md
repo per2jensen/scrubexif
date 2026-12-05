@@ -2,6 +2,8 @@
 
 ## 0.8.2 - 2026-12-05
 
+v0.8.1 was not released, the changes have been folded into v0.8.2
+
 ### Added
 
 - Paranoia scrubbing now losslessly normalizes EXIF orientation before
