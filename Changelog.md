@@ -4,6 +4,29 @@
 
 ### Changed
 
+- Cross-filesystem archival now verifies that the copied archive bytes match
+  the source digest before removing the source, retaining the source on any
+  mismatch.
+- Existing destinations are re-hashed immediately before a duplicate decision,
+  so a concurrently replaced destination fails closed instead of using stale
+  audit evidence.
+- `SIGTERM` is now handled cooperatively: the run emits exactly one summary
+  and exits 143, matching the existing `SIGINT` (130) behavior.
+- Startup now removes stale `.scrubexif_*` operation files and stale state
+  temporary files older than 24 hours, without touching unrelated files.
+- Publication now performs a best-effort directory `fsync` after the atomic
+  link and after in-place replacement, so committed directory entries survive
+  power loss where the filesystem supports it.
+- Auto mode now preflights the errors directory for the `--on-duplicate move`
+  policy, matching the existing input/output/processed checks.
+- Filesystem errors at staging or publication boundaries are mapped to stable
+  `storage_full`, `permission_denied`, or `filesystem_error` outcomes.
+- Scrub processing now snapshots the source JPEG before the pipeline and
+  revalidates it afterwards, so a source that mutates or disappears mid-scrub
+  fails closed instead of producing output from an inconsistent read.
+- Private operation directories are created and removed explicitly rather than
+  through `TemporaryDirectory`, so creation and cleanup failures can be
+  reported distinctly.
 - External tool subprocesses (`exiftool` and `jpegtran`) now run with a bounded
   default timeout, overridable via `SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS`, and
   a missing `exiftool` is preflighted whenever the selected mode needs it.
@@ -29,6 +52,21 @@
 
 ### Fixed
 
+- A stale or corrupted archive copy can no longer cause the original to be
+  removed; the source is retained and the failure is reported.
+- A destination that changes between audit and duplicate handling now yields
+  `existing_output_changed` instead of risking a wrong duplicate decision.
+- Disk-full and permission failures during destination staging or in-place
+  publication now fail closed with distinct outcomes instead of a generic
+  failure.
+- A full state location now disables further state saves without failing the
+  run.
+- Source mutation or disappearance during processing now yields
+  `source_changed_during_processing` and an unreadable source yields
+  `source_unavailable`, instead of a generic failure.
+- Private temp-directory creation and write failures now yield
+  `temp_dir_creation_failed` and `temporary_storage_failed`, and cleanup
+  failures are logged without masking the scrub outcome.
 - A hung or signal-killed `exiftool`/`jpegtran` now fails closed with distinct
   `tool_timeout` and `tool_terminated` outcomes instead of blocking indefinitely
   or collapsing into a generic failure.
@@ -47,6 +85,14 @@
 
 ### Tests
 
+- Added tests for destination re-verification, archive digest mismatch,
+  `SIGTERM` interruption accounting, and stale temporary-file cleanup.
+- Added filesystem-fault tests covering directory `fsync`, `ENOSPC`,
+  permission-denied, generic OSError, errors-directory preflight, and
+  state-save disk-full behavior.
+- Added source-stability and private temp-directory lifecycle tests covering
+  mutation, disappearance, unreadable sources, creation/write failures, and
+  cleanup.
 - Added bounded-subprocess tests covering timeout, termination, missing-tool
   detection, and the timeout environment override.
 - Added orientation-normalization tests covering all eight EXIF orientations,

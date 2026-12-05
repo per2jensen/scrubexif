@@ -183,11 +183,12 @@ def test_dry_run_no_datetime_shows_fallback_warning(work_dir: Path, capsys) -> N
 # ---------------------------------------------------------------------------
 
 def _setup_auto_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path, Path]:
-    """Create input/output/processed dirs and patch scrub module globals."""
+    """Create the auto-mode directories and patch the photos root."""
     input_dir = tmp_path / "input"
     output_dir = tmp_path / "output"
     processed_dir = tmp_path / "processed"
-    for d in (input_dir, output_dir, processed_dir):
+    errors_dir = tmp_path / "errors"
+    for d in (input_dir, output_dir, processed_dir, errors_dir):
         d.mkdir(parents=True)
     monkeypatch.setenv("SCRUBEXIF_PHOTOS_ROOT", str(tmp_path))
     return input_dir, output_dir, processed_dir

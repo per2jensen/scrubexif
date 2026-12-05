@@ -6,7 +6,9 @@ import contextlib
 import io
 import logging
 import os
+import signal
 import sys
+import tempfile
 from pathlib import Path
 
 from . import modes, paths
@@ -19,6 +21,9 @@ from .display import (
     DEBUG_ENV_VARS,
     setup_logger,
     show_version,
+)
+from .filesystem import (
+    remove_stale_scrubexif_entries,
 )
 from .metadata_tools import (
     check_exiftool,
@@ -50,6 +55,21 @@ from .summary import (
 )
 
 log = logging.getLogger("scrubexif")
+
+
+class TerminationRequested(Exception):
+    """Raised by the SIGTERM handler to unwind an interrupted run."""
+
+    def __init__(self, signum: int) -> None:
+        """Initialize the interruption with its originating signal number."""
+        self.signum = signum
+        super().__init__(f"termination signal {signum}")
+
+
+def _raise_termination(signum: int, frame: object) -> None:
+    """Translate SIGTERM into a catchable exception in the main thread."""
+    del frame
+    raise TerminationRequested(signum)
 
 
 def require_force_for_root() -> None:
@@ -102,8 +122,8 @@ def _execute_operational_run(
         summary: Fresh invocation summary created by the runner.
 
     Returns:
-        Zero on complete success, 130 on interruption, and one on any other
-        recorded or summary-validation failure.
+        Zero on complete success, 130 on SIGINT, 143 on SIGTERM, and one on any
+        other recorded or summary-validation failure.
 
     Raises:
         Exception: Re-raises unexpected defects after recording and reporting
@@ -115,53 +135,71 @@ def _execute_operational_run(
     if not isinstance(summary, ScrubSummary):
         raise ValueError("summary must be a ScrubSummary")
 
+    interruption_status: int | None = None
+    previous_handler = signal.signal(signal.SIGTERM, _raise_termination)
     try:
-        _run_inner(args, summary)
-    except ControlledRunExit as exc:
-        summary.report.record_run_failure(exc.failure)
-    except KeyboardInterrupt:
-        diagnostic = "Run interrupted by the user"
-        print(f"❌ {diagnostic}", file=sys.stderr)
-        summary.report.record_run_failure(
-            RunFailure(
-                reason_code="run_interrupted",
-                phase=ProcessingPhase.SCRUB,
-                diagnostic=diagnostic,
-                interrupted=True,
+        try:
+            _run_inner(args, summary)
+        except ControlledRunExit as exc:
+            summary.report.record_run_failure(exc.failure)
+        except TerminationRequested:
+            diagnostic = "Run terminated by SIGTERM"
+            print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.report.record_run_failure(
+                RunFailure(
+                    reason_code="run_interrupted",
+                    phase=ProcessingPhase.SCRUB,
+                    diagnostic=diagnostic,
+                    interrupted=True,
+                )
             )
-        )
-    except SystemExit as exc:
-        status = exc.code if isinstance(exc.code, int) else 1
-        diagnostic = (
-            "Operational component exited without a typed failure "
-            f"(status={status})"
-        )
-        print(f"❌ {diagnostic}", file=sys.stderr)
-        summary.report.record_run_failure(
-            RunFailure(
-                reason_code="untyped_operational_exit",
-                phase=ProcessingPhase.PREFLIGHT,
-                diagnostic=diagnostic,
+            interruption_status = 143
+        except KeyboardInterrupt:
+            diagnostic = "Run interrupted by the user"
+            print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.report.record_run_failure(
+                RunFailure(
+                    reason_code="run_interrupted",
+                    phase=ProcessingPhase.SCRUB,
+                    diagnostic=diagnostic,
+                    interrupted=True,
+                )
             )
-        )
-    except Exception as exc:
-        diagnostic = f"Unexpected {type(exc).__name__}: {exc}"
-        log.exception("Unexpected operational failure: %s", exc)
-        print(f"❌ {diagnostic}", file=sys.stderr)
-        summary.report.record_run_failure(
-            RunFailure(
-                reason_code="unexpected_operational_failure",
-                phase=ProcessingPhase.SCRUB,
-                diagnostic=diagnostic,
+            interruption_status = 130
+        except SystemExit as exc:
+            status = exc.code if isinstance(exc.code, int) else 1
+            diagnostic = (
+                "Operational component exited without a typed failure "
+                f"(status={status})"
             )
-        )
-        _emit_final_summary(summary)
-        raise
+            print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.report.record_run_failure(
+                RunFailure(
+                    reason_code="untyped_operational_exit",
+                    phase=ProcessingPhase.PREFLIGHT,
+                    diagnostic=diagnostic,
+                )
+            )
+        except Exception as exc:
+            diagnostic = f"Unexpected {type(exc).__name__}: {exc}"
+            log.exception("Unexpected operational failure: %s", exc)
+            print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.report.record_run_failure(
+                RunFailure(
+                    reason_code="unexpected_operational_failure",
+                    phase=ProcessingPhase.SCRUB,
+                    diagnostic=diagnostic,
+                )
+            )
+            _emit_final_summary(summary)
+            raise
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
 
     if not _emit_final_summary(summary):
         return 1
     if summary.report.interrupted:
-        return 130
+        return interruption_status if interruption_status is not None else 130
     return 1 if summary.report.errors else 0
 
 
@@ -244,6 +282,15 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         errors_dir=ctx.errors_dir,
         show_container_paths=args.show_container_paths,
     )
+    remove_stale_scrubexif_entries(
+        [
+            Path(tempfile.gettempdir()),
+            ctx.input_dir,
+            ctx.output_dir,
+            ctx.processed_dir,
+            ctx.errors_dir,
+        ]
+    )
 
     if log.isEnabledFor(logging.DEBUG):
         log.debug("Debug logging enabled")
@@ -263,6 +310,7 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
 
     # Resolve/override state-file from CLI
     state_store = StateStore(resolve_state_path(args.state_file))
+    state_store.cleanup_stale_temporary_files()
 
     check_jpegtran()
 

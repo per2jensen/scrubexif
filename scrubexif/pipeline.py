@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Single-file scrub pipeline, audit, and orchestration."""
 
-import hashlib
+import errno
 import logging
 import os
 import shutil
@@ -16,6 +16,7 @@ from .context import (
     ScrubContext,
     default_context,
 )
+from .digest import sha256_file
 from .display import (
     print_tags,
 )
@@ -61,6 +62,146 @@ from .summary import (
 )
 
 log = logging.getLogger("scrubexif")
+
+
+class SourceUnavailableError(RuntimeError):
+    """The source JPEG became missing or unreadable before scrubbing."""
+
+
+class SourceChangedError(RuntimeError):
+    """The source JPEG changed or disappeared during processing."""
+
+
+class TempDirCreationError(RuntimeError):
+    """The private operation directory could not be created."""
+
+
+class TemporaryStorageError(RuntimeError):
+    """The private operation storage could not be written."""
+
+
+class DestinationChangedError(RuntimeError):
+    """An existing destination changed after it was audited."""
+
+
+@dataclass(frozen=True)
+class _SourceSnapshot:
+    """Identity and size/mtime snapshot of a source JPEG."""
+
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+
+def _capture_source_snapshot(path: Path) -> _SourceSnapshot:
+    """Capture the current identity and modification state of a source JPEG.
+
+    Args:
+        path: Source JPEG to snapshot.
+
+    Returns:
+        Immutable snapshot used to detect concurrent source mutation.
+
+    Raises:
+        SourceUnavailableError: If the source cannot be stat'ed.
+    """
+    try:
+        stat_result = path.stat()
+    except OSError as exc:
+        raise SourceUnavailableError(
+            f"Source became unavailable before scrubbing: {exc}"
+        ) from exc
+    return _SourceSnapshot(
+        device=stat_result.st_dev,
+        inode=stat_result.st_ino,
+        size=stat_result.st_size,
+        mtime_ns=stat_result.st_mtime_ns,
+        ctime_ns=stat_result.st_ctime_ns,
+    )
+
+
+def _verify_source_unchanged(path: Path, snapshot: _SourceSnapshot) -> None:
+    """Fail closed when a source JPEG changed or disappeared during processing.
+
+    Args:
+        path: Source JPEG to re-stat.
+        snapshot: Snapshot captured immediately before processing.
+
+    Raises:
+        SourceChangedError: If the source identity or modification state changed.
+        SourceUnavailableError: If the source can no longer be stat'ed.
+    """
+    try:
+        stat_result = path.stat()
+    except FileNotFoundError as exc:
+        raise SourceChangedError("Source disappeared during processing") from exc
+    except OSError as exc:
+        raise SourceUnavailableError(
+            f"Source became unavailable during processing: {exc}"
+        ) from exc
+    current = _SourceSnapshot(
+        device=stat_result.st_dev,
+        inode=stat_result.st_ino,
+        size=stat_result.st_size,
+        mtime_ns=stat_result.st_mtime_ns,
+        ctime_ns=stat_result.st_ctime_ns,
+    )
+    if current != snapshot:
+        raise SourceChangedError("Source changed during processing")
+
+
+def _create_operation_dir() -> Path:
+    """Create a fresh private operation directory.
+
+    Returns:
+        Path to a newly created private directory.
+
+    Raises:
+        TempDirCreationError: If the directory cannot be created.
+    """
+    try:
+        return Path(tempfile.mkdtemp(prefix="scrubexif_operation_"))
+    except OSError as exc:
+        raise TempDirCreationError(
+            f"Failed to create private operation directory: {exc}"
+        ) from exc
+
+
+def _remove_operation_dir(path: Path) -> None:
+    """Best-effort remove an operation-owned temporary directory.
+
+    Cleanup failure is logged but does not fail the scrub, because the contents
+    of the operation directory have already passed the independent audit.
+
+    Args:
+        path: Operation directory to remove.
+    """
+    try:
+        shutil.rmtree(path)
+    except OSError as exc:
+        log.warning(
+            "Failed to remove operation temporary directory %s: %s",
+            path,
+            exc,
+        )
+
+
+def _filesystem_failure_reason(exc: OSError) -> str:
+    """Map an OSError errno to a stable publication/staging failure reason.
+
+    Args:
+        exc: Filesystem error raised at a publication or staging boundary.
+
+    Returns:
+        Stable machine-readable reason code.
+    """
+    if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return "storage_full"
+    if exc.errno in {errno.EACCES, errno.EPERM, errno.EROFS}:
+        return "permission_denied"
+    return "filesystem_error"
 
 
 def _do_scrub_pipeline(
@@ -242,25 +383,8 @@ def _audit_scrubbed_output(
 
 
 def _sha256_file(path: Path) -> str:
-    """Calculate a file's SHA-256 digest without loading it all into memory.
-
-    Args:
-        path: Existing regular file to hash.
-
-    Returns:
-        Lowercase hexadecimal SHA-256 digest.
-
-    Raises:
-        OSError: If the file cannot be read.
-        ValueError: If path is invalid.
-    """
-    if not isinstance(path, Path) or not path.is_file():
-        raise ValueError("path must be an existing regular file")
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        while chunk := source.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Return a file's SHA-256 digest via the shared incremental helper."""
+    return sha256_file(path)
 
 
 def _copy_audited_output_to_destination(
@@ -590,6 +714,66 @@ def scrub_file(
             output_path=output_file,
             kind=OutcomeKind.FAILED,
             reason_code="tool_missing",
+            error_message=err_msg,
+        )
+    except SourceUnavailableError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="source_unavailable",
+            error_message=err_msg,
+        )
+    except SourceChangedError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="source_changed_during_processing",
+            error_message=err_msg,
+        )
+    except TempDirCreationError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="temp_dir_creation_failed",
+            error_message=err_msg,
+        )
+    except TemporaryStorageError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="temporary_storage_failed",
+            error_message=err_msg,
+        )
+    except DestinationChangedError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="existing_output_changed",
+            error_message=err_msg,
+        )
+    except OSError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code=_filesystem_failure_reason(exc),
             error_message=err_msg,
         )
     except Exception as exc:
@@ -1063,15 +1247,25 @@ def _stage_scrubbed_output(
         Owned destination-filesystem staging path, or a terminal duplicate
         result when the existing destination already matches.
     """
-    with tempfile.TemporaryDirectory(prefix="scrubexif_operation_") as operation_dir:
-        staged_output = Path(operation_dir) / f"scrubbed{input_path.suffix}"
-        _do_scrub_pipeline(
-            input_path,
-            staged_output,
-            paranoia=paranoia,
-            copyright_text=copyright_text,
-            comment_text=comment_text,
-        )
+    operation_dir = _create_operation_dir()
+    try:
+        staged_output = operation_dir / f"scrubbed{input_path.suffix}"
+        source_snapshot = _capture_source_snapshot(input_path)
+        try:
+            _do_scrub_pipeline(
+                input_path,
+                staged_output,
+                paranoia=paranoia,
+                copyright_text=copyright_text,
+                comment_text=comment_text,
+            )
+        except OSError as exc:
+            if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+                raise TemporaryStorageError(
+                    f"Private operation storage is full: {exc}"
+                ) from exc
+            raise
+        _verify_source_unchanged(input_path, source_snapshot)
         staged_digest = _audit_scrubbed_output(
             staged_output,
             paranoia,
@@ -1080,6 +1274,16 @@ def _stage_scrubbed_output(
             ctx=ctx,
         )
         if existing_digest is not None:
+            try:
+                current_digest = _sha256_file(output_file)
+            except (OSError, ValueError) as exc:
+                raise DestinationChangedError(
+                    f"Existing destination became unavailable after audit: {exc}"
+                ) from exc
+            if current_digest != existing_digest:
+                raise DestinationChangedError(
+                    "Existing destination changed after it was audited"
+                )
             return _duplicate_policy_result(
                 input_path,
                 output_file,
@@ -1094,6 +1298,8 @@ def _stage_scrubbed_output(
             destination_directory,
             staged_digest,
         )
+    finally:
+        _remove_operation_dir(operation_dir)
 
 
 def _publish_staged_output(
@@ -1133,6 +1339,7 @@ def _publish_staged_output(
                 output_file = reassign_late_destination(output_file)
                 rename_stem = output_file.stem
     os.replace(publish_temp, input_path)
+    publication._fsync_directory(input_path.parent)
     return output_file, rename_stem
 
 

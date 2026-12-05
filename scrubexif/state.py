@@ -12,6 +12,8 @@ from pathlib import Path
 
 log = logging.getLogger("scrubexif")
 
+DEFAULT_STALE_STATE_TEMP_AGE_SECONDS = 86400.0
+
 # One persisted stability observation per source path. Values are JSON-friendly
 # primitives: size (int) plus mtime and observation time (float).
 StateEntry = dict[str, float | int]
@@ -193,6 +195,53 @@ class StateStore:
                         temporary,
                         exc,
                     )
+
+    def cleanup_stale_temporary_files(
+        self,
+        max_age_seconds: float = DEFAULT_STALE_STATE_TEMP_AGE_SECONDS,
+    ) -> int:
+        """Remove stale temporary files left beside the state file.
+
+        Args:
+            max_age_seconds: Minimum age before a temporary file is stale.
+
+        Returns:
+            Number of stale temporary files removed.
+        """
+        if self.path is None:
+            return 0
+        prefix = f".{self.path.name}."
+        now = time.time()
+        removed = 0
+        try:
+            entries = list(self.path.parent.iterdir())
+        except OSError as exc:
+            log.warning(
+                "Could not scan state directory %s: %s",
+                self.path.parent,
+                exc,
+            )
+            return 0
+        for entry in entries:
+            if not entry.name.startswith(prefix):
+                continue
+            try:
+                age = now - entry.stat().st_mtime
+            except OSError:
+                continue
+            if age < max_age_seconds:
+                continue
+            try:
+                entry.unlink()
+            except OSError as exc:
+                log.warning(
+                    "Failed to remove stale state temporary file %s: %s",
+                    entry,
+                    exc,
+                )
+                continue
+            removed += 1
+        return removed
 
 
 def prune_state(state: StateMap) -> None:

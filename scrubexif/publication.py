@@ -8,11 +8,39 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from .digest import sha256_file
 from .rename_planner import (
     MAX_COLLISION_REROLLS,
 )
 
 log = logging.getLogger("scrubexif")
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Best-effort fsync a directory after a committed entry change.
+
+    Syncing the directory makes a completed link or replace durable across
+    power loss. It is best-effort because a few filesystems do not support
+    directory fsync; the atomic publication itself is already committed and
+    the safety invariant is unaffected by a failed durability sync.
+
+    Args:
+        directory: Directory whose entry just changed.
+    """
+    try:
+        descriptor = os.open(
+            directory,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+        )
+    except OSError as exc:
+        log.warning("Could not open directory %s for fsync: %s", directory, exc)
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError as exc:
+        log.warning("Directory fsync failed for %s: %s", directory, exc)
+    finally:
+        os.close(descriptor)
 
 
 class PublicationCleanupError(RuntimeError):
@@ -65,6 +93,7 @@ def _publish_no_clobber(temp_output: Path, destination: Path) -> None:
     if temp_output.parent.absolute() != destination.parent.absolute():
         raise ValueError("temp_output and destination must share a directory")
     os.link(temp_output, destination, follow_symlinks=False)
+    _fsync_directory(destination.parent)
     try:
         temp_output.unlink()
     except OSError as exc:
@@ -184,6 +213,10 @@ def _archive_no_clobber(
         shutil.copy2(source_path, archive_temp, follow_symlinks=False)
         with archive_temp.open("rb") as temporary_file:
             os.fsync(temporary_file.fileno())
+        if sha256_file(source_path) != sha256_file(archive_temp):
+            raise ArchiveError(
+                f"Archive copy digest mismatch for {source_path}; retaining source"
+            )
 
         for attempt in range(max_rerolls + 1):
             candidate = (
