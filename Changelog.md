@@ -62,6 +62,9 @@ v0.8.1 was not released, the changes have been folded into v0.8.2
 
 ### Fixed
 
+- `SIGTERM` during a file now stops the run instead of being swallowed by the
+  per-file error handler; `TerminationRequested` inherits `BaseException`, so
+  the batch no longer continues after a termination signal.
 - The startup stale-temp scan no longer crashes when the system temporary
   directory cannot be resolved (for example in a read-only container without a
   writable `/tmp`); it logs a warning and skips that scan.

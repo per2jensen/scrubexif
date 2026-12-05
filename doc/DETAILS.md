@@ -345,7 +345,9 @@ additional outputs, while an occupied deterministic name can abort planning.
 ### Recursively scrub nested folders
 
 All scrubbed JPEGs, including files discovered in nested directories, are
-flattened into `$PWD/output/`.
+flattened into `$PWD/output/`. Nested directory structure is not preserved;
+same-named files from different folders follow the duplicate and collision
+rules described above.
 
 ```bash
 RUN_AS_UID=${RUN_AS_UID:-$(id -u)}

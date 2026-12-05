@@ -114,6 +114,22 @@ SKIP_REBUILD=1 ./pytest-all-gates.sh
 `make dev-nuke` prunes all reclaimable Docker build caches and unused images
 before rebuilding, so `SKIP_REBUILD=1` is the right choice for quick re-runs.
 
+## Interruption stress test
+
+`pytest -m interrupt` spawns the CLI as a real subprocess and delivers a random
+`SIGINT` or `SIGTERM` at a random delay across the auto, `-o`, and
+`--clean-inline` pipelines. It verifies the process exits 130/143 with a
+schema-2 summary and measures the signal-to-exit latency.
+
+Controls (defaults in parentheses):
+
+- `INTERRUPT_ITERATIONS` (10) — runs per pipeline
+- `INTERRUPT_BATCH` (30) — JPEGs copied per run
+- `INTERRUPT_MIN_DELAY` (0.5), `INTERRUPT_MAX_DELAY` (2.5) — seconds before the signal
+- `INTERRUPT_LATENCY_BOUND` (10) — maximum allowed seconds to exit after the signal
+- `INTERRUPT_SEED` (42) — random seed for reproducible signal/delay choices
+- `INTERRUPT_ASSET_DIR` — real photos to use (defaults to `tests/assets/camera`)
+
 ## Nautilus :dev copy
 
 ```bash

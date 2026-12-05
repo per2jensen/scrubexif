@@ -98,6 +98,11 @@ docker run --rm \
   --recursive
 ```
 
+All results are flattened into `output/`: nested directory structure is not
+preserved, and two files with the same name in different folders will collide
+(one becomes a duplicate or a collision). Use `--rename` for unique names when
+your tree may contain repeated filenames.
+
 ## Clean-inline mode — replace files in place (destructive)
 
 This overwrites the selected files. There is no output directory and no undo.

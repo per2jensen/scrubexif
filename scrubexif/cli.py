@@ -57,8 +57,12 @@ from .summary import (
 log = logging.getLogger("scrubexif")
 
 
-class TerminationRequested(Exception):
-    """Raised by the SIGTERM handler to unwind an interrupted run."""
+class TerminationRequested(BaseException):
+    """Raised by the SIGTERM handler to unwind an interrupted run.
+
+    Inherits BaseException rather than Exception so broad per-file ``except
+    Exception`` handlers cannot swallow an interruption and continue the batch.
+    """
 
     def __init__(self, signum: int) -> None:
         """Initialize the interruption with its originating signal number."""
