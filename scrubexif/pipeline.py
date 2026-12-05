@@ -50,6 +50,12 @@ from .rename_planner import (
     RenamePlanningError,
     resolve_unique_destination,
 )
+from .subprocess_tools import (
+    ToolMissingError,
+    ToolTerminatedError,
+    ToolTimeoutError,
+    tool_timeout,
+)
 from .summary import (
     ScrubResult,
 )
@@ -125,11 +131,24 @@ def _do_scrub_pipeline(
             )
             if log.isEnabledFor(logging.DEBUG):
                 log.debug("Tag write-back command: %s", " ".join(writeback_cmd))
-            wb_result = subprocess.run(
-                writeback_cmd,
-                capture_output=True, text=True,
-                encoding="utf-8", errors="replace",
-            )
+            try:
+                wb_result = subprocess.run(
+                    writeback_cmd,
+                    capture_output=True, text=True,
+                    encoding="utf-8", errors="replace",
+                    timeout=tool_timeout(),
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise ToolTimeoutError(
+                    f"exiftool write-back timed out after {exc.timeout:g}s"
+                ) from exc
+            except FileNotFoundError as exc:
+                raise ToolMissingError("exiftool") from exc
+            if wb_result.returncode < 0:
+                raise ToolTerminatedError(
+                    "exiftool write-back was terminated by signal "
+                    f"{-wb_result.returncode}"
+                )
             if wb_result.returncode != 0:
                 raise RuntimeError(
                     f"exiftool write-back failed: {wb_result.stderr.strip()}"
@@ -541,6 +560,36 @@ def scrub_file(
                 if rename_requested
                 else "destination_appeared"
             ),
+            error_message=err_msg,
+        )
+    except ToolTimeoutError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="tool_timeout",
+            error_message=err_msg,
+        )
+    except ToolTerminatedError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="tool_terminated",
+            error_message=err_msg,
+        )
+    except ToolMissingError as exc:
+        err_msg = str(exc)
+        print(f"❌ Failed to scrub {_format_path_with_host(input_path, ctx=ctx)}: {err_msg}")
+        return ScrubResult(
+            input_path=input_path,
+            output_path=output_file,
+            kind=OutcomeKind.FAILED,
+            reason_code="tool_missing",
             error_message=err_msg,
         )
     except Exception as exc:

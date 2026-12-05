@@ -13,6 +13,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from .subprocess_tools import tool_timeout
+
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -310,9 +312,17 @@ def _read_datetime_original(input_path: Path) -> str | None:
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=tool_timeout(),
         )
     except FileNotFoundError:
         log.error("exiftool not found — cannot read DateTimeOriginal for rename.")
+        return None
+    except subprocess.TimeoutExpired:
+        log.error(
+            "exiftool timed out reading DateTimeOriginal for %s — falling back "
+            "to UUID",
+            input_path,
+        )
         return None
     except OSError as e:
         log.error("Failed to run exiftool on %s: %s", input_path, e)
@@ -333,6 +343,22 @@ def _read_datetime_original(input_path: Path) -> str | None:
 
     value = data[0].get("DateTimeOriginal")
     return value if isinstance(value, str) else None
+
+
+def rename_format_uses_datetime(fmt: str) -> bool:
+    """Return whether a rename format expands any DateTimeOriginal-derived token.
+
+    Args:
+        fmt: Validated rename format string.
+
+    Returns:
+        True when fmt contains a ``%Y`` or ``%m`` token.
+    """
+    return any(
+        _token_letter(raw) in {"Y", "m"}
+        for kind, raw, _, _ in _parse_tokens(fmt)
+        if kind == "token"
+    )
 
 
 def resolve_rename(
@@ -360,11 +386,7 @@ def resolve_rename(
     counter.setdefault("n", 0)
 
     parts = _parse_tokens(fmt)
-    needs_exif = any(
-        _token_letter(raw) in {"Y", "m"}
-        for kind, raw, _, _ in parts
-        if kind == "token"
-    )
+    needs_exif = rename_format_uses_datetime(fmt)
 
     datetime_original: str | None = None
     datetime_match: re.Match[str] | None = None

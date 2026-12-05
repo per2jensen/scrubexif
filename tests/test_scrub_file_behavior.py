@@ -137,7 +137,7 @@ def test_scrub_file_failure_does_not_create_output(tmp_path: Path) -> None:
 
 
 def test_scrub_file_exception_does_not_create_output(tmp_path: Path) -> None:
-    """A missing jpegtran binary fails cleanly without leaking output."""
+    """A missing jpegtran binary fails as a missing tool without leaking output."""
     input_file = tmp_path / "error.jpg"
     input_file.write_bytes(b"jpeg-data")
     output_dir = tmp_path / "output"
@@ -156,7 +156,7 @@ def test_scrub_file_exception_does_not_create_output(tmp_path: Path) -> None:
             os.environ["PATH"] = old_path
 
     assert result.kind is OutcomeKind.FAILED
-    assert result.reason_code == "scrub_failed"
+    assert result.reason_code == "tool_missing"
     assert not (output_dir / input_file.name).exists()
     assert not any(p.name.startswith(".scrubexif_tmp_") for p in output_dir.iterdir())
 

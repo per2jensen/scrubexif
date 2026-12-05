@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 .claude
 .dryrun/
+plan-*
 
 # OS files
 .DS_Store
@@ -17,6 +18,8 @@ Thumbs.db
 *.log
 *.bak
 *.patch
+build/
+*.egg-info/
 
 # private test assets with real EXIF data (if any)
 tests/private-assets/

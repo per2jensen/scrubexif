@@ -15,6 +15,12 @@ from types import MappingProxyType
 
 from .jpeg_audit import audit_jpeg, canonicalize_jfif_app0
 from .outcomes import ProcessingPhase
+from .subprocess_tools import (
+    ToolMissingError,
+    ToolTerminatedError,
+    ToolTimeoutError,
+    tool_timeout,
+)
 from .summary import _abort_run
 
 log = logging.getLogger("scrubexif")
@@ -113,6 +119,24 @@ def check_jpegtran() -> None:
         )
 
 
+def check_exiftool() -> None:
+    """Verify that exiftool is available on PATH.
+
+    Returns:
+        None.
+
+    Raises:
+        ControlledRunExit: If exiftool is unavailable.
+    """
+    if not shutil.which("exiftool"):
+        _abort_run(
+            "exiftool_missing",
+            ProcessingPhase.PREFLIGHT,
+            "exiftool not found on PATH. Install libimage-exiftool-perl "
+            "(Debian/Ubuntu) or equivalent.",
+        )
+
+
 def extract_wanted_tags(
     input_path: Path,
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
@@ -137,9 +161,34 @@ def extract_wanted_tags(
     tag_args = [f"-{tag}" for tag in TAGS_TO_EXTRACT]
     cmd = ["exiftool", "-j", "-n"] + tag_args + [str(input_path.absolute())]
     process_runner = runner if runner is not None else subprocess.run
-    result = process_runner(
-        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
+    try:
+        if runner is None:
+            result = process_runner(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=tool_timeout(),
+            )
+        else:
+            result = process_runner(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolTimeoutError(
+            f"exiftool tag extraction timed out after {exc.timeout:g}s"
+        ) from exc
+    except FileNotFoundError as exc:
+        raise ToolMissingError("exiftool") from exc
+    if result.returncode < 0:
+        raise ToolTerminatedError(
+            f"exiftool tag extraction was terminated by signal {-result.returncode}"
+        )
     if result.returncode != 0:
         raise RuntimeError(
             f"exiftool tag extraction failed: {result.stderr.strip()}"
@@ -191,11 +240,26 @@ def extract_icc_profile(input_path: Path, icc_path: Path) -> bool:
     cmd = ["exiftool", "-b", "-ICC_Profile", str(input_path.absolute())]
     try:
         with open(icc_path, "wb") as f:
-            result = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE)
+            result = subprocess.run(
+                cmd, stdout=f, stderr=subprocess.PIPE, timeout=tool_timeout()
+            )
+    except subprocess.TimeoutExpired as exc:
+        icc_path.unlink(missing_ok=True)
+        raise ToolTimeoutError(
+            f"exiftool ICC extraction timed out after {exc.timeout:g}s"
+        ) from exc
+    except FileNotFoundError as exc:
+        icc_path.unlink(missing_ok=True)
+        raise ToolMissingError("exiftool") from exc
     except OSError as e:
         raise RuntimeError(
             f"Failed to write ICC profile to {icc_path}: {e}"
         ) from e
+    if result.returncode < 0:
+        icc_path.unlink(missing_ok=True)
+        raise ToolTerminatedError(
+            f"exiftool ICC extraction was terminated by signal {-result.returncode}"
+        )
     if result.returncode != 0:
         icc_path.unlink(missing_ok=True)
         raise RuntimeError(
@@ -301,9 +365,21 @@ def run_jpegtran(
         str(input_path.absolute()),
     ])
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=tool_timeout()
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolTimeoutError(
+            f"jpegtran timed out after {exc.timeout:g}s"
+        ) from exc
+    except FileNotFoundError as exc:
+        raise ToolMissingError("jpegtran") from exc
     except OSError as exc:
         raise RuntimeError(f"Failed to run jpegtran: {exc}") from exc
+    if result.returncode < 0:
+        raise ToolTerminatedError(
+            f"jpegtran was terminated by signal {-result.returncode}"
+        )
     if result.returncode != 0:
         raise RuntimeError(
             f"jpegtran failed: {result.stderr.strip() or 'unknown error'}"

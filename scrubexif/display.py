@@ -16,6 +16,7 @@ from .context import (
 from .paths import (
     _format_path_with_host,
 )
+from .subprocess_tools import tool_timeout
 
 
 def setup_logger(level: str = "info") -> logging.Logger:
@@ -46,6 +47,7 @@ DEBUG_ENV_VARS = (
     "SCRUBEXIF_STABLE_SECONDS",
     "SCRUBEXIF_IMAGE",
     "SCRUBEXIF_AUTOBUILD",
+    "SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS",
 )
 
 
@@ -67,10 +69,14 @@ def print_tags(file: Path, label: str = "", ctx: ScrubContext | None = None) -> 
     try:
         result = subprocess.run(
             ["exiftool", "-a", "-G1", "-s", str(file.absolute())],   # security advice on https://exiftool.org/
-            capture_output=True, text=True
+            capture_output=True, text=True, timeout=tool_timeout()
         )
         print(f"\n📸 Tags {label} {_format_path_with_host(file, ctx=ctx)}:")
         print(result.stdout.strip())
+    except subprocess.TimeoutExpired as exc:
+        print(f"❌ Failed to read tags: exiftool timed out after {exc.timeout:g}s")
+    except FileNotFoundError:
+        print("❌ Failed to read tags: exiftool not found")
     except Exception as e:
         print(f"❌ Failed to read tags: {e}")
 

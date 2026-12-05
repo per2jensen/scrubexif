@@ -21,6 +21,7 @@ from .display import (
     show_version,
 )
 from .metadata_tools import (
+    check_exiftool,
     check_jpegtran,
 )
 from .outcomes import (
@@ -35,6 +36,7 @@ from .rename_planner import (
     RenamePlanLimits,
 )
 from .renaming import (
+    rename_format_uses_datetime,
     validate_rename_format,
 )
 from .state import (
@@ -330,6 +332,13 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
 
     if args.preview and args.show_tags is None:
         args.show_tags = "both"
+
+    if (
+        not args.paranoia
+        or args.show_tags is not None
+        or (rename_format is not None and rename_format_uses_datetime(rename_format))
+    ):
+        check_exiftool()
 
     if args.from_input:
         paths.guard_auto_mode_dirs(args.on_duplicate, ctx=ctx)

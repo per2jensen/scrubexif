@@ -4,6 +4,9 @@
 
 ### Changed
 
+- External tool subprocesses (`exiftool` and `jpegtran`) now run with a bounded
+  default timeout, overridable via `SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS`, and
+  a missing `exiftool` is preflighted whenever the selected mode needs it.
 - The CLI now logs its version at the start of every operational run, so
   wrapper logs (e.g. Nautilus) record which scrubexif release processed a batch.
 - Completed type annotations on the public API (including `scrub_file`) and
@@ -26,6 +29,9 @@
 
 ### Fixed
 
+- A hung or signal-killed `exiftool`/`jpegtran` now fails closed with distinct
+  `tool_timeout` and `tool_terminated` outcomes instead of blocking indefinitely
+  or collapsing into a generic failure.
 - Paranoia scrubbing now losslessly normalizes EXIF orientation before
   stripping metadata, so photos whose display depended on the Orientation tag
   no longer appear rotated after scrubbing.
@@ -41,6 +47,8 @@
 
 ### Tests
 
+- Added bounded-subprocess tests covering timeout, termination, missing-tool
+  detection, and the timeout environment override.
 - Added orientation-normalization tests covering all eight EXIF orientations,
   absent and unparseable orientation handling, and paranoia dimension checks.
 - Replaced replaceable OS-operation monkeypatch tests with real filesystem,

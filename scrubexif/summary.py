@@ -74,6 +74,9 @@ _SCRUB_RESULT_REASON_KINDS = MappingProxyType({
     "scrub_failed": OutcomeKind.FAILED,
     "scrub_planned": OutcomeKind.PLANNED,
     "source_deletion_failed": OutcomeKind.FAILED,
+    "tool_missing": OutcomeKind.FAILED,
+    "tool_terminated": OutcomeKind.FAILED,
+    "tool_timeout": OutcomeKind.FAILED,
 })
 
 
