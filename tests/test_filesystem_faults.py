@@ -174,36 +174,29 @@ def test_scrub_file_generic_oserror_maps_to_filesystem_error(
     assert not (output_dir / source.name).exists()
 
 
-def test_auto_mode_preflights_errors_directory_when_move(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_auto_mode_allows_missing_errors_directory_without_duplicates(
+    tmp_path: Path,
 ) -> None:
-    """Auto mode write-probes the errors directory for the move policy."""
+    """A missing errors directory is fine until a duplicate actually needs it."""
     root = tmp_path / "photos"
-    for name in ("input", "output", "processed", "errors"):
+    for name in ("input", "output", "processed"):
         (root / name).mkdir(parents=True)
     ctx = ScrubContext(
         photos_root=root,
         input_dir=root / "input",
         output_dir=root / "output",
         processed_dir=root / "processed",
-        errors_dir=root / "errors",
+        errors_dir=root / "errors",  # intentionally does not exist
     )
-    probed: list[str] = []
-
-    def fake_check_dir_safety(path: Path, label: str, ctx: ScrubContext | None = None) -> None:
-        del path, ctx
-        probed.append(label)
-
-    monkeypatch.setattr(auto, "check_dir_safety", fake_check_dir_safety)
-
-    auto.auto_scrub(
+    summary = auto.auto_scrub(
         summary=ScrubSummary(),
         state_store=StateStore(None),
         ctx=ctx,
         on_duplicate="move",
     )
 
-    assert "Errors" in probed
+    assert summary.examined == 0
+    assert not ctx.errors_dir.exists()
 
 
 def test_state_save_disk_full_disables_future_saves(

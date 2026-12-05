@@ -282,15 +282,21 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         errors_dir=ctx.errors_dir,
         show_container_paths=args.show_container_paths,
     )
-    remove_stale_scrubexif_entries(
-        [
-            Path(tempfile.gettempdir()),
-            ctx.input_dir,
-            ctx.output_dir,
-            ctx.processed_dir,
-            ctx.errors_dir,
-        ]
-    )
+    stale_roots = [
+        ctx.input_dir,
+        ctx.output_dir,
+        ctx.processed_dir,
+        ctx.errors_dir,
+    ]
+    try:
+        stale_roots.insert(0, Path(tempfile.gettempdir()))
+    except OSError as exc:
+        log.warning(
+            "Could not resolve the system temporary directory; "
+            "skipping its stale-entry scan: %s",
+            exc,
+        )
+    remove_stale_scrubexif_entries(stale_roots)
 
     if log.isEnabledFor(logging.DEBUG):
         log.debug("Debug logging enabled")

@@ -70,7 +70,7 @@ invariant to assert, the expected reported outcome, and current coverage.
 
 | # | Boundary / failure | Filesystem invariant | Expected outcome | Coverage |
 |---|---|---|---|---|
-| F1 | read-only output/processed/errors at runtime | Fail closed; no partial publish | `permission_denied`; errors dir preflighted for move policy | existing (`test_filesystem_faults.py`, `test_scrub_file_behavior.py`, `test_archive_safety.py`, container read-only in `test_security.py`) |
+| F1 | read-only output/processed/errors at runtime | Fail closed; no partial publish | `permission_denied` for output/processed; a missing/unwritable errors dir fails closed only when a duplicate/collision actually needs it | existing (`test_filesystem_faults.py`, `test_scrub_file_behavior.py`, `test_archive_safety.py`, container read-only in `test_security.py`) |
 | F2 | permission change between preflight and use | Fail closed; no partial publish | `permission_denied` | existing (`test_filesystem_faults.py`) |
 
 ## G. Concurrent destination changes

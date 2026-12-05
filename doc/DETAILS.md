@@ -507,6 +507,9 @@ The `-v "$PWD/errors:/photos/errors"` mount is required by the default
 - `--clean-inline` — scrub in-place (destructive); positional files/directories otherwise use safe-copy mode
 - `--output PATH` — override output directory in default safe mode (not allowed with `--from-input` or `--clean-inline`)
 - `--rename FORMAT` — rename output files using a format string; see [Filename sanitisation](#filename-sanitisation---rename) and [`doc/rename-spec.md`](https://github.com/per2jensen/scrubexif/blob/main/doc/rename-spec.md)
+- `--rename-plan-max-files N` — stop rename planning after N files (default: 250,000)
+- `--rename-plan-timeout-seconds SECONDS` — stop rename planning after this duration (default: 1,800)
+- `--rename-plan-max-mib MIB` — stop rename planning when its temporary index exceeds MIB (default: 512)
 - `-q`, `--quiet` — suppress all output on success
 - `--on-duplicate {move|fail|delete}` - move verified duplicates by default, fail while retaining the source, or explicitly delete only after verification
 - `--dry-run` - show what would be scrubbed, but don’t write files
@@ -553,10 +556,12 @@ suppressed; on failure, the buffered diagnostics and final summary are written
 to standard error.
 
 Argument syntax errors reported by the command-line parser exit `2`. A handled
-keyboard interruption exits `130` and records `interrupted=1` in the schema-2
-summary. Help, version, and argument-parser exits occur before an operational
-run and therefore do not emit `SCRUBEXIF_SUMMARY`; operational runs emit exactly
-one final schema-2 summary, including controlled failures and interruptions.
+keyboard interruption (`SIGINT`) exits `130` and records `interrupted=1` in the
+schema-2 summary; a handled termination (`SIGTERM`) exits `143` and records
+`interrupted=1` as well. Help, version, and argument-parser exits occur before
+an operational run and therefore do not emit `SCRUBEXIF_SUMMARY`; operational
+runs emit exactly one final schema-2 summary, including controlled failures and
+interruptions.
 
 The scrub pipeline and ICC extraction run in a fresh private system temporary
 directory outside the output folder. The completed JPEG is independently parsed
@@ -565,7 +570,11 @@ output folder. Only audited bytes are copied to a fresh, exclusively created
 `.part` file on the destination filesystem, verified again by digest, and
 atomically published. Writable-directory probes, state updates, previews, and
 archive copies likewise reserve operation-owned temporary files and clean up
-only those paths.
+only those paths. Archive copies are digest-verified against the source before
+the source is removed. After the atomic link or replacement, scrubexif performs
+a best-effort directory `fsync` for crash durability. At startup it removes
+stale operation-owned `.scrubexif_*` entries and state temporary files older
+than 24 hours, leaving fresh and unrelated files untouched.
 
 ## Environment variables
 
@@ -576,6 +585,9 @@ only those paths.
 | `SCRUBEXIF_ON_DUPLICATE` | Duplicate policy (`move`/`fail`/`delete`) for auto mode; default `move` |
 | `SCRUBEXIF_STABLE_SECONDS` | Default stability window before scrubbing |
 | `SCRUBEXIF_STATE` | Path to persistent mtime state tracking (supports CLI override) |
+| `SCRUBEXIF_PHOTOS_ROOT` | Override the `/photos` root for non-container runs |
+| `SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS` | Wall-clock timeout for external tool calls; a value ≤ 0 disables it (default: 120) |
+| `SCRUBEXIF_IMAGE` | Container image used by the demo and integration scripts |
 
 Examples:
 

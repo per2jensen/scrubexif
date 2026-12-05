@@ -104,8 +104,6 @@ def auto_scrub(
     check_dir_safety(ctx.input_dir, "Input", ctx=ctx)
     check_dir_safety(ctx.output_dir, "Output", ctx=ctx)
     check_dir_safety(ctx.processed_dir, "Processed", ctx=ctx)
-    if on_duplicate == "move":
-        check_dir_safety(ctx.errors_dir, "Errors", ctx=ctx)
 
     if log.isEnabledFor(logging.DEBUG):
         log.debug(

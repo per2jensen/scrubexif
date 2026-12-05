@@ -59,6 +59,61 @@ Keep the private originals out of the repository. `tests/private-assets/` is
 already ignored by Git and remains the place for full-fidelity local testing.
 Commit only the redacted `tests/assets/camera/` output and its manifest.
 
+## Soak testing
+
+`pytest -m soak` runs a real-time container soak of auto mode. It needs a
+local Docker daemon and the `scrubexif:dev` image (set `SCRUBEXIF_IMAGE` to
+use a different tag).
+
+Controls (defaults in parentheses):
+
+- `SOAK_MINUTES` (10)
+- `SOAK_INTERVAL_SEC` (30)
+- `SOAK_STABLE_SECONDS` (120)
+- `SOAK_BATCH` (3)
+- `SOAK_ASSET` — a single JPEG to use, or `SOAK_ASSET_DIR` — a directory of
+  JPEGs
+
+By default the soak feeds the redacted `tests/assets/camera/` fixtures. To
+soak against your own photos:
+
+```bash
+SOAK_ASSET_DIR=/path/to/photos pytest -m soak
+```
+
+Each cycle uploads fresh JPEGs, runs the container in `--from-input` mode, and
+checks that the stability gate deferred fresh files, that the schema-2 summary
+reports no errors, and (once output appears) that one scrubbed output passes
+the independent JPEG audit and no longer contains GPS/serial/owner/artist
+tags. After the timed loop it also exercises a verified duplicate and a
+corrupted input.
+
+## Full test gate
+
+`pytest-all-gates.sh` cleanly rebuilds the development image with
+`make dev-nuke` and then runs the complete suite in one pytest invocation
+(`-m ""`, which overrides the default marker exclusions).
+
+Environment:
+
+- `SCRUBEXIF_IMAGE` (default `scrubexif:dev`)
+- `SKIP_REBUILD=1` — skip the dev-nuke rebuild and reuse an existing image
+- `SOAK_ASSET_DIR` (default `tests/private-assets`)
+- `SOAK_MINUTES`, `SOAK_INTERVAL_SEC`, `SOAK_STABLE_SECONDS`, `SOAK_BATCH`
+
+```bash
+./pytest-all-gates.sh
+```
+
+Skip the expensive rebuild when you only want to re-run the tests:
+
+```bash
+SKIP_REBUILD=1 ./pytest-all-gates.sh
+```
+
+`make dev-nuke` prunes all reclaimable Docker build caches and unused images
+before rebuilding, so `SKIP_REBUILD=1` is the right choice for quick re-runs.
+
 ## Nautilus :dev copy
 
 ```bash

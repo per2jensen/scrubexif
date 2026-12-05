@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 - 2026-12-05
+
+### Added
+
+- Paranoia scrubbing now losslessly normalizes EXIF orientation before
+  stripping metadata, so photos whose display depended on the Orientation tag
+  no longer appear rotated after scrubbing.
+- doc/EXAMPLES.md provides examples of most ways to use `scrubexif`.
 
 ### Changed
 
@@ -17,8 +24,9 @@
 - Publication now performs a best-effort directory `fsync` after the atomic
   link and after in-place replacement, so committed directory entries survive
   power loss where the filesystem supports it.
-- Auto mode now preflights the errors directory for the `--on-duplicate move`
-  policy, matching the existing input/output/processed checks.
+- Auto mode no longer requires an `errors` directory to exist at startup; a
+  missing or unwritable errors directory fails closed only when a duplicate or
+  collision actually needs it.
 - Filesystem errors at staging or publication boundaries are mapped to stable
   `storage_full`, `permission_denied`, or `filesystem_error` outcomes.
 - Scrub processing now snapshots the source JPEG before the pipeline and
@@ -52,6 +60,9 @@
 
 ### Fixed
 
+- The startup stale-temp scan no longer crashes when the system temporary
+  directory cannot be resolved (for example in a read-only container without a
+  writable `/tmp`); it logs a warning and skips that scan.
 - A stale or corrupted archive copy can no longer cause the original to be
   removed; the source is retained and the failure is reported.
 - A destination that changes between audit and duplicate handling now yields
@@ -70,9 +81,6 @@
 - A hung or signal-killed `exiftool`/`jpegtran` now fails closed with distinct
   `tool_timeout` and `tool_terminated` outcomes instead of blocking indefinitely
   or collapsing into a generic failure.
-- Paranoia scrubbing now losslessly normalizes EXIF orientation before
-  stripping metadata, so photos whose display depended on the Orientation tag
-  no longer appear rotated after scrubbing.
 - The wheel now discovers the `scrubexif.modes` subpackage, so the rebuilt
   container image imports `scrubexif.scrub` instead of failing with a missing
   `modes` module.
@@ -85,6 +93,11 @@
 
 ### Tests
 
+- Rewrote the soak test to use real camera fixtures (with `SOAK_ASSET` and
+  `SOAK_ASSET_DIR` overrides), verify one scrubbed output per run against the
+  independent audit and ExifTool, persist stability state on the host, assert
+  the stability gate deferred fresh uploads, and exercise verified-duplicate
+  and corrupted-input paths.
 - Added tests for destination re-verification, archive digest mismatch,
   `SIGTERM` interruption accounting, and stale temporary-file cleanup.
 - Added filesystem-fault tests covering directory `fsync`, `ENOSPC`,

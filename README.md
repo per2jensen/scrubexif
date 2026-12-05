@@ -62,6 +62,8 @@ EXIF orientation transform, so a photo does not appear rotated after the
 
 Detailed behavior and CLI reference → [`DETAILS.md`](doc/DETAILS.md)
 
+Step-by-step safe usage examples → [`EXAMPLES.md`](doc/EXAMPLES.md)
+
 ## Quick Start
 
 ### Simple command line usage (default safe mode, non-destructive)
@@ -125,8 +127,9 @@ docker run --rm \
     -o scrubbed
 ````
 
-Scrubbed files are written to `$PWD/scrubbed/`. The run is refused if `scrubbed/` already exists
-(safety guard — use `-o` with a bind-mount instead if you need to reuse a directory).
+Scrubbed files are written to `$PWD/scrubbed/`. Because `-o` is explicitly
+supplied, a pre-existing `scrubbed/` directory is accepted; without `-o`, the
+default `$PWD/output/` directory is refused if it already exists.
 
 **Output to an arbitrary host directory** — mount it independently and pass the container path to `-o`:
 
@@ -420,13 +423,21 @@ SBOM and SARIF files stored under `doc/`.
     --on-duplicate        move | fail | delete (default: move)
     --stable-seconds N    intake stability window
     --state-file PATH     override queue DB
+    --debug               shortcut for --log-level debug
+    --log-level LEVEL     debug | info | warn | error | crit (default: info)
+    -r, --recursive       recurse into directories
+    --show-tags MODE      before | after | both
+    --dry-run             print planned actions without writing
+    --delete-original     delete originals instead of archiving (auto mode)
+    -v, --version         show version and license
     -o, --output DIR      write scrubbed files to DIR (default safe mode)
 
 Full CLI reference → [`DETAILS.md`](https://github.com/per2jensen/scrubexif/blob/main/doc/DETAILS.md)
 
 The process exits `0` when the run completes without scrub, audit, or
 post-processing errors. A controlled operational failure returns `1`; command-line
-syntax errors return `2`; and a handled keyboard interruption returns `130`.
+syntax errors return `2`; a handled keyboard interruption (`SIGINT`) returns
+`130`; and a handled termination (`SIGTERM`) returns `143`.
 Handled skips and successfully handled verified duplicates are not errors. Help,
 version, and argument-parser exits do not emit a summary. With `--quiet`,
 successful operational runs remain silent, while failure diagnostics and the

@@ -64,7 +64,7 @@ export SCRUBEXIF_STATE ?= /tmp/.scrubexif_state.test.json
   refresh-final refresh-test test-refresh-controller \
   test-release dry-run-release _dryrun-release-internal \
   log-build-json update-readme-version update-scrub-version update-details-version update-index-html-version \
-  push login clean clean-all dev dev-clean dev-nuke paranoia test test-nightly test-soak soak \
+  push login clean clean-all dev dev-clean dev-nuke paranoia test test-nightly test-soak soak test-full-gate \
   show-labels show-tags help
 
 
@@ -479,6 +479,11 @@ test-soak: dev
 	@echo "⏲️  Running real-time soak via pytest (slow)."
 	@echo "    Set SOAK_MINUTES, SOAK_INTERVAL_SEC, SOAK_STABLE_SECONDS, SOAK_BATCH to tune."
 	PYTHONPATH=. pytest -m soak -q
+
+
+test-full-gate:
+	@echo "🧪 Running the complete test gate."
+	@./pytest-all-gates.sh
 
 
 soak: dev
