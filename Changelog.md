@@ -62,6 +62,20 @@ v0.8.1 was not released, the changes have been folded into v0.8.2
 
 ### Fixed
 
+- The independent JPEG auditor now tolerates zero-denominator TIFF rationals
+  (`0/0`) found in some real camera files, decoding them as zero instead of
+  failing to parse the file.
+- ExifTool renders some multi-valued tags (such as a padded ISO array
+  `125 0 0`) as a space-separated string; tag extraction now collapses these to
+  the leading value so writeback produces the single-valued tag the independent
+  audit expects.
+- Rename planning now stores filesystem paths as bytes, so filenames containing
+  non-UTF-8 bytes (for example Latin-1 characters such as `ø`) no longer crash
+  the SQLite-backed rename plan.
+- ExifTool `[minor]` warnings during ICC extraction (such as `Error reading
+  PreviewImage`) no longer fail the scrub when the ICC profile was extracted
+  correctly or is absent; non-minor warnings and extraction failures still fail
+  closed.
 - `SIGTERM` during a file now stops the run instead of being swallowed by the
   per-file error handler; `TerminationRequested` inherits `BaseException`, so
   the batch no longer continues after a termination signal.

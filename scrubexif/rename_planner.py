@@ -205,8 +205,12 @@ class RenamePlan:
             cursor.close()
             if row is None:
                 return
-            entry_id, source_path, destination_path = row
-            yield RenamePlanEntry(entry_id, Path(source_path), Path(destination_path))
+            entry_id, source_path_bytes, destination_path_bytes = row
+            yield RenamePlanEntry(
+                entry_id,
+                Path(os.fsdecode(source_path_bytes)),
+                Path(os.fsdecode(destination_path_bytes)),
+            )
 
     def reassign_destination(
         self,
@@ -245,14 +249,15 @@ class RenamePlan:
         ).fetchone()
         if row is None:
             raise RuntimeError(f"rename plan entry {entry_id} does not exist")
-        raw_source_path, source_key, raw_destination_path, counter_start = row
-        current_destination = Path(raw_destination_path)
+        raw_source_path, source_key_bytes, raw_destination_path, counter_start = row
+        current_destination = Path(os.fsdecode(raw_destination_path))
         if _path_key(occupied_destination) != _path_key(current_destination):
             raise ValueError(
                 "occupied_destination does not match the entry's current reservation"
             )
 
-        source_path = Path(raw_source_path)
+        source_path = Path(os.fsdecode(raw_source_path))
+        source_key = os.fsdecode(source_key_bytes)
         destination_directory = self._output_directory or source_path.parent
 
         def is_collision(candidate: Path) -> bool:
@@ -268,20 +273,20 @@ class RenamePlan:
             if candidate_key == source_key:
                 reserved = self._connection.execute(
                     "SELECT 1 FROM rename_plan WHERE destination_key = ? AND id != ?",
-                    (candidate_key, entry_id),
+                    (os.fsencode(candidate_key), entry_id),
                 ).fetchone()
                 return reserved is not None
             if _path_exists(candidate):
                 return True
             source_collision = self._connection.execute(
                 "SELECT 1 FROM rename_plan WHERE source_key = ? AND id != ?",
-                (candidate_key, entry_id),
+                (os.fsencode(candidate_key), entry_id),
             ).fetchone()
             if source_collision is not None:
                 return True
             destination_collision = self._connection.execute(
                 "SELECT 1 FROM rename_plan WHERE destination_key = ? AND id != ?",
-                (candidate_key, entry_id),
+                (os.fsencode(candidate_key), entry_id),
             ).fetchone()
             return destination_collision is not None
 
@@ -298,7 +303,11 @@ class RenamePlan:
             SET destination_path = ?, destination_key = ?
             WHERE id = ?
             """,
-            (str(replacement), _path_key(replacement), entry_id),
+            (
+                os.fsencode(replacement),
+                os.fsencode(_path_key(replacement)),
+                entry_id,
+            ),
         )
         self._connection.commit()
         return replacement
@@ -565,10 +574,10 @@ def build_rename_plan(
             """
             CREATE TABLE rename_plan (
                 id INTEGER PRIMARY KEY,
-                source_path TEXT NOT NULL,
-                source_key TEXT NOT NULL UNIQUE,
-                destination_path TEXT,
-                destination_key TEXT UNIQUE,
+                source_path BLOB NOT NULL,
+                source_key BLOB NOT NULL UNIQUE,
+                destination_path BLOB,
+                destination_key BLOB UNIQUE,
                 counter_start INTEGER
             )
             """
@@ -587,7 +596,7 @@ def build_rename_plan(
             source_path = raw_source_path.absolute()
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO rename_plan(source_path, source_key) VALUES (?, ?)",
-                (str(source_path), _path_key(source_path)),
+                (os.fsencode(source_path), os.fsencode(_path_key(source_path))),
             )
             if cursor.rowcount == 0:
                 continue
@@ -622,13 +631,14 @@ def build_rename_plan(
         rows = connection.execute(
             "SELECT id, source_path, source_key FROM rename_plan ORDER BY id"
         )
-        for row_id, raw_source_path, source_key in rows:
+        for row_id, raw_source_path, source_key_bytes in rows:
             if time.monotonic() - started_at > limits.max_seconds:
                 raise RenamePlanningError(
                     f"Rename planning exceeded {limits.max_seconds:g} seconds during destinations. "
                     "No files were modified."
                 )
-            source_path = Path(raw_source_path)
+            source_path = Path(os.fsdecode(raw_source_path))
+            source_key = os.fsdecode(source_key_bytes)
             destination_directory = output_directory or source_path.parent
             counter_start = counter.get("n", 0)
 
@@ -653,20 +663,20 @@ def build_rename_plan(
                 if candidate_key == source_key:
                     reserved = connection.execute(
                         "SELECT 1 FROM rename_plan WHERE destination_key = ? AND id != ?",
-                        (candidate_key, row_id),
+                        (os.fsencode(candidate_key), row_id),
                     ).fetchone()
                     return reserved is not None
                 if _path_exists(candidate):
                     return True
                 source_collision = connection.execute(
                     "SELECT 1 FROM rename_plan WHERE source_key = ? AND id != ?",
-                    (candidate_key, row_id),
+                    (os.fsencode(candidate_key), row_id),
                 ).fetchone()
                 if source_collision is not None:
                     return True
                 destination_collision = connection.execute(
                     "SELECT 1 FROM rename_plan WHERE destination_key = ?",
-                    (candidate_key,),
+                    (os.fsencode(candidate_key),),
                 ).fetchone()
                 return destination_collision is not None
 
@@ -690,8 +700,8 @@ def build_rename_plan(
                 WHERE id = ?
                 """,
                 (
-                    str(destination_path),
-                    _path_key(destination_path),
+                    os.fsencode(destination_path),
+                    os.fsencode(_path_key(destination_path)),
                     counter_start,
                     row_id,
                 ),

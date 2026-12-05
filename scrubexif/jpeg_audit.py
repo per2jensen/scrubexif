@@ -1168,7 +1168,10 @@ def _decode_tiff_values(
             index * 8,
         )
         if denominator == 0:
-            raise ValueError("TIFF rational denominator must be non-zero")
+            # Real camera files sometimes leave an empty rational (0/0). Treat
+            # it as zero rather than failing to parse the whole file.
+            values.append(Fraction(0, 1))
+            continue
         values.append(Fraction(numerator, denominator))
     return tuple(values)
 

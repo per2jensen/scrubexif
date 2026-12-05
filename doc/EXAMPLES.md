@@ -37,6 +37,9 @@ Every example uses the same hardening flags:
 - `--tmpfs /tmp` provides a writable, ephemeral `/tmp` (required by scrubexif).
 - `-v ...` mounts only the directories you intend to touch.
 
+Cloud/FUSE folders (pCloud Drive, rclone, sshfs, Google Drive mounts) cannot be
+bind-mounted into the container; copy them to a regular local directory first.
+
 Replace `per2jensen/scrubexif:0.8.2` with the exact immutable tag you have
 verified. Prefer a pinned tag over `:latest` for reproducible, auditable runs.
 
@@ -71,8 +74,9 @@ docker run --rm \
 
 ## Default safe mode — write to a specific directory
 
-`-o` writes to a directory you choose. Because `-o` is explicit, a
-pre-existing directory is accepted.
+`-o` writes to a directory you choose. The path is relative to the photos
+root — the directory you bind-mount at `/photos` — not to your shell's
+`$PWD`. Because `-o` is explicit, a pre-existing directory is accepted.
 
 ```bash
 docker run --rm \
@@ -84,7 +88,10 @@ docker run --rm \
   -o scrubbed
 ```
 
-Results land in `$PWD/scrubbed/`.
+Results land in `$PWD/scrubbed/` here because this example mounts `$PWD` at
+`/photos`. If you mount a different directory there, `-o` resolves inside that
+directory instead. Displayed paths are host paths by default; add
+`--show-container-paths` to also see the `/photos/...` form.
 
 ## Default safe mode — recurse into subdirectories
 

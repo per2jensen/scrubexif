@@ -308,6 +308,11 @@ VERSION=0.8.2; docker run -it --rm \
   -o specific-dir
 ```
 
+`-o` (and the implicit `output/`) is resolved relative to the photos root —
+the directory mounted at `/photos` — not the shell's working directory.
+Displayed paths are host paths by default; pass `--show-container-paths` to
+include the container path.
+
 ### Repeating a run with `-o`
 
 When output names are preserved, a later run checks each destination
@@ -1100,6 +1105,23 @@ are not files or symlinks, and are writable by the container user.
 > Symlinked input paths are not detected inside the container
 
 If you bind-mount a symbolic link (e.g. `-v $(pwd)/symlink:/photos/input`), Docker resolves the symlink before passing it to the container. For safety, avoid mounting symbolic links to any of the required directories.
+
+> Host-path display may omit a top-level mount prefix
+
+When a directory on a separate host mount (for example `/data/...`) is
+bind-mounted at `/photos`, the host paths printed in messages are resolved from
+the container's mount table and may appear relative to that mount (for example
+`/billeder/...` instead of `/data/billeder/...`). The files are still written
+to the mounted directory; only the displayed path is affected. Use
+`--show-container-paths` to see the unambiguous `/photos/...` form.
+
+> FUSE mounts cannot be bind-mounted into the container
+
+Docker cannot bind-mount a directory that lives on a FUSE filesystem such as a
+pCloud Drive, rclone, sshfs, or Google Drive mount, because the Docker daemon
+cannot resolve the user's FUSE mount. The bind mount fails with an error like
+`mkdir ...: file exists`. Copy the files to a regular local directory first, or
+use a local sync folder if the provider offers one.
 
 ## Docker Images
 

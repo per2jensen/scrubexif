@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import shutil
@@ -13,6 +12,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+from .exiftool_parse import (
+    parse_extracted_tags,
+    stderr_is_minor_only,
+)
 from .jpeg_audit import audit_jpeg, canonicalize_jfif_app0
 from .outcomes import ProcessingPhase
 from .subprocess_tools import (
@@ -197,31 +200,7 @@ def extract_wanted_tags(
         raise RuntimeError(
             f"exiftool tag extraction emitted a warning: {result.stderr.strip()}"
         )
-    try:
-        data = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("exiftool tag extraction returned invalid JSON") from exc
-    if not data:
-        return {}
-    if len(data) != 1 or not isinstance(data[0], dict):
-        raise RuntimeError("exiftool tag extraction returned an unexpected JSON structure")
-
-    requested_tags = set(TAGS_TO_EXTRACT)
-    extracted = {k: v for k, v in data[0].items() if k != "SourceFile"}
-    unexpected_tags = sorted(set(extracted) - requested_tags)
-    if unexpected_tags:
-        raise RuntimeError(
-            "exiftool tag extraction returned unexpected keys: "
-            + ", ".join(unexpected_tags)
-        )
-    for tag, value in extracted.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            raise RuntimeError(
-                f"exiftool tag extraction returned an invalid value for {tag}: "
-                f"{type(value).__name__}"
-            )
-    return extracted
-
+    return parse_extracted_tags(result.stdout, set(TAGS_TO_EXTRACT))
 
 def extract_icc_profile(input_path: Path, icc_path: Path) -> bool:
     """
@@ -266,12 +245,18 @@ def extract_icc_profile(input_path: Path, icc_path: Path) -> bool:
             f"exiftool ICC extraction failed: "
             f"{result.stderr.decode(errors='replace').strip()}"
         )
-    if result.stderr.strip():
-        icc_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            "exiftool ICC extraction emitted a warning: "
-            f"{result.stderr.decode(errors='replace').strip()}"
-        )
+    stderr_text = result.stderr.decode(errors="replace").strip()
+    if stderr_text:
+        if stderr_is_minor_only(stderr_text):
+            log.warning(
+                "exiftool ICC extraction emitted a minor warning: %s",
+                stderr_text,
+            )
+        else:
+            icc_path.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"exiftool ICC extraction emitted a warning: {stderr_text}"
+            )
     if not icc_path.exists() or icc_path.stat().st_size == 0:
         icc_path.unlink(missing_ok=True)
         return False

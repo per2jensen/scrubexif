@@ -131,6 +131,11 @@ Scrubbed files are written to `$PWD/scrubbed/`. Because `-o` is explicitly
 supplied, a pre-existing `scrubbed/` directory is accepted; without `-o`, the
 default `$PWD/output/` directory is refused if it already exists.
 
+`-o` is relative to the photos root — the directory mounted at `/photos` — so
+if you mount a different directory there, the output lands inside that
+directory rather than your shell's `$PWD`. Displayed paths are host paths by
+default.
+
 **Output to an arbitrary host directory** — mount it independently and pass the container path to `-o`:
 
 ````bash
