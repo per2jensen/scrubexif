@@ -37,7 +37,7 @@ Every example uses the same hardening flags:
 - `--tmpfs /tmp` provides a writable, ephemeral `/tmp` (required by scrubexif).
 - `-v ...` mounts only the directories you intend to touch.
 
-Replace `per2jensen/scrubexif:0.8.0` with the exact immutable tag you have
+Replace `per2jensen/scrubexif:0.8.2` with the exact immutable tag you have
 verified. Prefer a pinned tag over `:latest` for reproducible, auditable runs.
 
 ## Modes at a glance
@@ -66,7 +66,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0
+  per2jensen/scrubexif:0.8.2
 ```
 
 ## Default safe mode — write to a specific directory
@@ -80,7 +80,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   -o scrubbed
 ```
 
@@ -94,7 +94,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --recursive
 ```
 
@@ -114,7 +114,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --clean-inline --recursive
 ```
 
@@ -133,7 +133,7 @@ docker run --rm \
   -v "$PWD/output:/photos/output" \
   -v "$PWD/processed:/photos/processed" \
   -v "$PWD/errors:/photos/errors" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --from-input
 ```
 
@@ -162,7 +162,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --preview --recursive
 ```
 
@@ -177,7 +177,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --dry-run --recursive
 ```
 
@@ -193,7 +193,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --clean-inline --rename "%r8" --recursive
 ```
 
@@ -213,7 +213,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --paranoia --recursive
 ```
 
@@ -227,7 +227,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   image.jpg --show-tags before --dry-run
 ```
 
@@ -244,7 +244,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   --copyright "© 2026 Example" --comment "For the website"
 ```
 
@@ -259,7 +259,7 @@ docker run --rm \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.8.0 \
+  per2jensen/scrubexif:0.8.2 \
   -q
 ```
 
