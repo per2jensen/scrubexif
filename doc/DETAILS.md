@@ -483,6 +483,16 @@ the two audited byte streams by SHA-256:
   leaves the incoming source in `/photos/input`. Other batch files may continue,
   but the final status is nonzero.
 
+> **`--delete-original` is not the same as `--on-duplicate delete`**
+>
+> `--delete-original` deletes the original after a **successful** scrub instead
+> of archiving it to `/photos/processed`. It applies to every file that scrubs
+> cleanly, whether or not a duplicate existed.
+>
+> `--on-duplicate delete` deletes the incoming original only when it is a
+> **verified duplicate** of an existing output. It never deletes the original
+> of a successful non-duplicate scrub.
+
 The `/photos/errors` mount is therefore required for the default `move` action.
 If preserving a duplicate or collision there fails, the source stays in input
 and the run reports an error.
@@ -568,7 +578,9 @@ schema-2 summary; a handled termination (`SIGTERM`) exits `143` and records
 `interrupted=1` as well. Help, version, and argument-parser exits occur before
 an operational run and therefore do not emit `SCRUBEXIF_SUMMARY`; operational
 runs emit exactly one final schema-2 summary, including controlled failures and
-interruptions.
+interruptions. If a classified JPEG is in flight when the signal arrives, it is
+also recorded as one `failed` input with reason code `interrupted`; the
+run-level interruption remains a separate `run_errors` fact.
 
 The scrub pipeline and ICC extraction run in a fresh private system temporary
 directory outside the output folder. The completed JPEG is independently parsed
@@ -589,9 +601,9 @@ than 24 hours, leaving fresh and unrelated files untouched.
 |---------|--------|
 | `ALLOW_ROOT` | Permit execution as root (must be `1`) |
 | `SCRUBEXIF_AUTOBUILD` | Auto-build `scrubexif:dev` on first test run when running pytest |
-| `SCRUBEXIF_ON_DUPLICATE` | Duplicate policy (`move`/`fail`/`delete`) for auto mode; default `move` |
-| `SCRUBEXIF_STABLE_SECONDS` | Default stability window before scrubbing |
-| `SCRUBEXIF_STATE` | Path to persistent mtime state tracking (supports CLI override) |
+| `SCRUBEXIF_ON_DUPLICATE` | Duplicate policy (`move`/`fail`/`delete`) for auto mode; default `move`; invalid values warn and fall back to `move` |
+| `SCRUBEXIF_STABLE_SECONDS` | Default stability window; malformed or negative values warn and fall back to `120` |
+| `SCRUBEXIF_STATE` | Path to persistent mtime state tracking; `disabled`, `none`, or `-` disables state; supports CLI override |
 | `SCRUBEXIF_PHOTOS_ROOT` | Override the `/photos` root for non-container runs |
 | `SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS` | Wall-clock timeout for external tool calls; a value ≤ 0 disables it (default: 120) |
 | `SCRUBEXIF_IMAGE` | Container image used by the demo and integration scripts |

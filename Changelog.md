@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.0 - not released
+
+### Fixed
+
+- `SIGINT` and `SIGTERM` now record the classified JPEG currently being
+  processed as a failed input with reason code `interrupted`, instead of leaving
+  the in-flight file out of `jpeg_total`, `examined`, and `failed`.
+- `--stable-seconds` now rejects negative values instead of silently disabling
+  the stability gate.
+- Malformed `SCRUBEXIF_STABLE_SECONDS` and `SCRUBEXIF_ON_DUPLICATE` environment
+  values now fall back to their documented defaults with a warning instead of
+  crashing or being silently accepted. Fallback warnings are emitted only on
+  operational runs, so `--help`, `--version`, and successful `--quiet` runs
+  remain silent.
+- `SCRUBEXIF_STATE=disabled` (and `none`, `-`) now disables state tracking,
+  matching the `--state-file` CLI values.
+
 ## 0.8.2 - 2026-12-05
 
 v0.8.1 was not released, the changes have been folded into v0.8.2

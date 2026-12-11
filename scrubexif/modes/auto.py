@@ -189,6 +189,7 @@ def auto_scrub(
                         f"Rename plan returned an undiscovered source: "
                         f"{plan_entry.source_path}"
                     )
+                summary.begin_input(discovered_entry.path)
                 if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if dry_run:
@@ -253,6 +254,7 @@ def auto_scrub(
     ctx.processed_dir.mkdir(parents=True, exist_ok=True)
 
     for discovered_entry in admitted:
+        summary.begin_input(discovered_entry.path)
         if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         file = discovered_entry.path

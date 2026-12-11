@@ -35,6 +35,14 @@ def test_resolve_state_env_creates_parent(tmp_path, monkeypatch):
         pass
 
 
+def test_resolve_state_env_disabled_disables_state(monkeypatch):
+    """SCRUBEXIF_STATE=disabled must disable state, matching --state-file."""
+    _reset_scrub_logger()
+    monkeypatch.setenv("SCRUBEXIF_STATE", "disabled")
+
+    assert state.resolve_state_path() is None
+
+
 def test_resolve_state_env_unwritable_disables_state(tmp_path, monkeypatch, caplog):
     """If the env path is not writable, resolver should warn and disable state."""
     _reset_scrub_logger()

@@ -807,6 +807,87 @@ def test_run_report_interrupted_failure_sets_interrupted_fact() -> None:
     assert report.counts()["interrupted"] == 1
 
 
+def test_run_report_interrupted_active_input_records_failed_outcome() -> None:
+    """Account for one classified JPEG that was in flight at interruption."""
+    report = RunReport()
+    input_path = Path("/photos/input/active.jpg")
+    report.begin_input(input_path)
+
+    recorded = report.record_interrupted_active_input(
+        "Run interrupted while the input was being processed"
+    )
+    report.record_run_failure(
+        RunFailure(
+            reason_code="run_interrupted",
+            phase=ProcessingPhase.SCRUB,
+            diagnostic="Run interrupted by the user",
+            interrupted=True,
+        )
+    )
+
+    assert recorded is True
+    assert report.active_input is None
+    assert report.failed == 1
+    assert report.jpeg_total == 1
+    assert report.examined == 1
+    assert report.run_errors == 1
+    assert report.errors == 2
+    assert report.interrupted is True
+
+
+def test_run_report_interrupted_without_active_input_records_nothing() -> None:
+    """Keep interruptions before input activation at run-level only."""
+    report = RunReport()
+
+    recorded = report.record_interrupted_active_input(
+        "Run interrupted before an input became active"
+    )
+
+    assert recorded is False
+    assert report.failed == 0
+    assert report.jpeg_total == 0
+    assert report.examined == 0
+
+
+def test_run_report_interrupted_after_terminal_outcome_does_not_duplicate() -> None:
+    """Clear a stale active marker without recording a second outcome."""
+    report = RunReport()
+    input_path = Path("/photos/input/photo.jpg")
+    report.begin_input(input_path)
+    report.record(
+        FileOutcome(
+            input_path=input_path,
+            input_classification=InputClassification.ELIGIBLE_JPEG,
+            kind=OutcomeKind.SKIPPED,
+            reason_code="unstable_input",
+            phase=ProcessingPhase.DISCOVERY,
+        )
+    )
+
+    recorded = report.record_interrupted_active_input(
+        "Run interrupted after the terminal outcome was recorded"
+    )
+
+    assert recorded is False
+    assert report.active_input is None
+    assert report.skipped == 1
+    assert report.failed == 0
+    assert report.examined == 1
+
+
+def test_run_report_begin_input_while_another_is_active_raises() -> None:
+    """Reject concurrent active-input markers within one invocation."""
+    report = RunReport()
+    first = Path("/photos/input/first.jpg")
+    report.begin_input(first)
+
+    with pytest.raises(RunReportValidationError, match="still active"):
+        report.begin_input(Path("/photos/input/second.jpg"))
+
+    assert report.active_input == first
+    assert report.examined == 0
+
+
 def test_run_report_same_outcome_twice_raises_without_changing_counts() -> None:
     """Reject a repeated terminal outcome without partial counter mutation."""
     report = RunReport()

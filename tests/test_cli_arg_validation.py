@@ -124,6 +124,14 @@ def test_max_files_negative_value_is_rejected() -> None:
     assert exc_info.value.code == 2
 
 
+def test_stable_seconds_negative_value_is_rejected() -> None:
+    """The CLI rejects a negative stability window."""
+    with pytest.raises(SystemExit) as exc_info:
+        scrub.main(["--stable-seconds", "-1"])
+
+    assert exc_info.value.code == 2
+
+
 # ---------------------------------------------------------------------------
 # Constraint: positional files + -o routes to simple_scrub (no --clean-inline needed)
 # ---------------------------------------------------------------------------

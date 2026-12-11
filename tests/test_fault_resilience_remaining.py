@@ -128,7 +128,8 @@ def test_sigterm_interruption_returns_143_with_one_summary(
     """A SIGTERM during the run emits one summary and returns 143."""
 
     def terminate_run(args: argparse.Namespace, summary: ScrubSummary) -> None:
-        del args, summary
+        del args
+        summary.begin_input(Path("/photos/input/in-flight.jpg"))
         raise cli.TerminationRequested(signal.SIGTERM)
 
     monkeypatch.setattr(cli, "_run_inner", terminate_run)
@@ -140,6 +141,9 @@ def test_sigterm_interruption_returns_143_with_one_summary(
     assert "Run terminated by SIGTERM" in captured.err
     assert captured.out.count("SCRUBEXIF_SUMMARY ") == 1
     assert "interrupted=1" in captured.out
+    assert "jpeg_total=1" in captured.out
+    assert "failed=1" in captured.out
+    assert "run_errors=1" in captured.out
 
 
 # J: stale operation-owned temporary cleanup

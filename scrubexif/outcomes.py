@@ -344,6 +344,7 @@ class RunReport:
     """
 
     __slots__ = (
+        "_active_input",
         "_duplicate_counts",
         "_input_keys",
         "_interrupted",
@@ -358,10 +359,31 @@ class RunReport:
         self._duplicate_counts = {
             disposition: 0 for disposition in DuplicateDisposition
         }
+        self._active_input: Path | None = None
         self._input_keys: set[str] = set()
         self._published = 0
         self._run_errors = 0
         self._interrupted = False
+
+    def begin_input(self, path: Path) -> None:
+        """Mark one admitted JPEG as the input currently being processed.
+
+        Args:
+            path: Classified eligible JPEG entering the processing lifecycle.
+
+        Returns:
+            None.
+
+        Raises:
+            ValueError: If path is not a valid file path.
+            RunReportValidationError: If another input is already active.
+        """
+        _validate_path("path", path, required=True)
+        if self._active_input is not None:
+            raise RunReportValidationError(
+                f"cannot begin {path} while {self._active_input} is still active"
+            )
+        self._active_input = path
 
     def record(self, outcome: FileOutcome) -> None:
         """Record one terminal outcome atomically.
@@ -380,6 +402,13 @@ class RunReport:
             raise ValueError(
                 f"input already has a terminal outcome: {outcome.input_path}"
             )
+        if self._active_input is not None:
+            active_key = os.path.normcase(str(self._active_input.absolute()))
+            if active_key != input_key:
+                raise RunReportValidationError(
+                    f"cannot record {outcome.input_path} while "
+                    f"{self._active_input} is still active"
+                )
 
         duplicate_disposition = (
             outcome.duplicate_disposition if outcome.duplicate_verified else None
@@ -396,6 +425,58 @@ class RunReport:
             self._duplicate_counts[duplicate_disposition] += 1
         if outcome.published:
             self._published += 1
+        if self._active_input is not None:
+            # A signal may arrive after the counters update but before this
+            # marker is cleared. record_interrupted_active_input() checks the
+            # recorded-path set before adding an interruption outcome.
+            self._active_input = None
+
+    def record_interrupted_active_input(self, diagnostic: str) -> bool:
+        """Record an interrupted active JPEG as one failed terminal outcome.
+
+        Args:
+            diagnostic: Human-readable interruption context.
+
+        Returns:
+            True when a failed outcome was recorded; False when no input was
+            active or its terminal outcome had already been recorded.
+
+        Raises:
+            ValueError: If diagnostic is not a non-empty string.
+            RunReportValidationError: If the active outcome cannot be reconciled.
+        """
+        if not isinstance(diagnostic, str) or not diagnostic.strip():
+            raise ValueError("diagnostic must be a non-empty string")
+        if self._active_input is None:
+            return False
+
+        active_input = self._active_input
+        active_key = os.path.normcase(str(active_input.absolute()))
+        if active_key in self._input_keys:
+            self._active_input = None
+            return False
+
+        source_disposition = (
+            SourceDisposition.UNCHANGED
+            if active_input.exists()
+            else SourceDisposition.MISSING
+        )
+        outcome = FileOutcome(
+            input_path=active_input,
+            input_classification=InputClassification.ELIGIBLE_JPEG,
+            kind=OutcomeKind.FAILED,
+            reason_code="interrupted",
+            phase=ProcessingPhase.SCRUB,
+            source_disposition=source_disposition,
+            diagnostic=diagnostic,
+        )
+        self.record(outcome)
+        return True
+
+    @property
+    def active_input(self) -> Path | None:
+        """Return the input currently marked for processing, if any."""
+        return self._active_input
 
     def record_run_failure(self, failure: RunFailure) -> None:
         """Record one controlled failure not assigned to a classified input.

@@ -154,9 +154,15 @@ What happens in auto mode:
 - files that look temporary or are still being written are skipped until a
   later run.
 
-To delete originals instead of archiving them, add `--delete-original`. To
-reject duplicates instead of moving them, add `--on-duplicate fail`. To raise
-the "still being uploaded" window, add `--stable-seconds 300`.
+Two different "delete" flags apply to different situations:
+
+- `--delete-original` deletes the original after a **successful** scrub instead
+  of archiving it to `processed/`.
+- `--on-duplicate delete` deletes the incoming original only when it is a
+  **verified duplicate** of an existing output.
+
+Use `--on-duplicate fail` to reject duplicates instead of moving them, and
+`--stable-seconds 300` to raise the "still being uploaded" window.
 
 ## Preview mode — check the result without publishing
 

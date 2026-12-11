@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scrubexif import modes, scrub
+from scrubexif.cli import _env_duplicate_policy, _env_stable_seconds
 from scrubexif.context import default_context
 from scrubexif.subprocess_tools import tool_timeout
 
@@ -75,3 +76,35 @@ def test_subprocess_timeout_env_controls_tool_timeout(
     monkeypatch.setenv("SCRUBEXIF_SUBPROCESS_TIMEOUT_SECONDS", "7")
 
     assert tool_timeout() == 7.0
+
+
+def test_malformed_stable_seconds_env_falls_back_to_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-integer stability env value falls back to the default."""
+    monkeypatch.setenv("SCRUBEXIF_STABLE_SECONDS", "abc")
+    assert _env_stable_seconds() == 120
+
+
+def test_negative_stable_seconds_env_falls_back_to_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A negative stability env value falls back to the default."""
+    monkeypatch.setenv("SCRUBEXIF_STABLE_SECONDS", "-5")
+    assert _env_stable_seconds() == 120
+
+
+def test_invalid_duplicate_policy_env_falls_back_to_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unknown duplicate-policy env value falls back to move."""
+    monkeypatch.setenv("SCRUBEXIF_ON_DUPLICATE", "foo")
+    assert _env_duplicate_policy() == "move"
+
+
+def test_version_does_not_crash_on_malformed_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--version must not crash when an environment default is malformed."""
+    monkeypatch.setenv("SCRUBEXIF_STABLE_SECONDS", "abc")
+    assert scrub.main(["--version"]) == 0

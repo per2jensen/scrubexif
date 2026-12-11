@@ -180,6 +180,7 @@ def simple_scrub(
                         f"Rename plan returned an undiscovered source: "
                         f"{entry.source_path}"
                     )
+                summary.begin_input(discovered_entry.path)
                 if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if preview:
@@ -244,6 +245,7 @@ def simple_scrub(
         return summary
 
     for discovered_entry in admitted:
+        summary.begin_input(discovered_entry.path)
         if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         f = discovered_entry.path

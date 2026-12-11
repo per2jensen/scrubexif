@@ -33,3 +33,23 @@ Open questions:
 
 When implemented, add an executable doc-example test and update DETAILS.md and
 EXAMPLES.md, which currently document the flattening behavior.
+
+## 2. Enforce auto-mode-only options at parse time
+
+Status: candidate
+
+Current behavior: `--on-duplicate`, `--delete-original`, `--stable-seconds`,
+and `--state-file` are accepted in every mode but affect processing only in
+`--from-input` auto mode. argparse provides no built-in "option requires another
+option" feature, so this is currently documented rather than enforced.
+
+Proposed change: after 1.0, add hand-rolled validation that rejects these
+options when `--from-input` is not set, mirroring the existing
+`invalid_option_combination` checks in `cli._run_inner`.
+
+Open questions:
+
+- Should the rejection be a hard error or a warning?
+- Does any existing script legitimately pass these flags in a non-auto mode?
+- Is this worth the compatibility break after 1.0, given it is additive
+  validation rather than new functionality?

@@ -149,6 +149,9 @@ def _execute_operational_run(
         except TerminationRequested:
             diagnostic = "Run terminated by SIGTERM"
             print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.record_interrupted_active_input(
+                f"{diagnostic} while the input was being processed"
+            )
             summary.report.record_run_failure(
                 RunFailure(
                     reason_code="run_interrupted",
@@ -161,6 +164,9 @@ def _execute_operational_run(
         except KeyboardInterrupt:
             diagnostic = "Run interrupted by the user"
             print(f"❌ {diagnostic}", file=sys.stderr)
+            summary.record_interrupted_active_input(
+                f"{diagnostic} while the input was being processed"
+            )
             summary.report.record_run_failure(
                 RunFailure(
                     reason_code="run_interrupted",
@@ -271,6 +277,13 @@ def _run_inner(args: argparse.Namespace, summary: ScrubSummary) -> None:
         args.log_level = "debug"
 
     setup_logger(args.log_level)
+    environment_warnings = getattr(args, "environment_warnings", ())
+    if not isinstance(environment_warnings, (list, tuple)):
+        raise ValueError("environment_warnings must be a list or tuple")
+    for warning in environment_warnings:
+        if not isinstance(warning, str) or not warning.strip():
+            raise ValueError("environment_warnings must contain non-empty strings")
+        log.warning("%s", warning)
     log.info("scrubexif %s", __version__)
 
     ctx = default_context()
@@ -524,10 +537,81 @@ def _positive_float(raw_value: str) -> float:
     return value
 
 
+_ON_DUPLICATE_CHOICES = ("move", "fail", "delete")
+_DEFAULT_STABLE_SECONDS = 120
+_DEFAULT_DUPLICATE_POLICY = "move"
+
+
+def _env_stable_seconds(warnings: list[str] | None = None) -> int:
+    """Resolve the SCRUBEXIF_STABLE_SECONDS default with safe fallback.
+
+    Args:
+        warnings: Optional fresh list that receives a diagnostic when fallback
+            behavior is required.
+
+    Returns:
+        Non-negative stability window from the environment or the default.
+
+    Raises:
+        ValueError: If warnings is not a list or None.
+    """
+    if warnings is not None and not isinstance(warnings, list):
+        raise ValueError("warnings must be a list or None")
+    raw = os.getenv("SCRUBEXIF_STABLE_SECONDS", str(_DEFAULT_STABLE_SECONDS))
+    try:
+        value = int(raw)
+    except ValueError:
+        message = (
+            f"SCRUBEXIF_STABLE_SECONDS={raw!r} is not an integer; "
+            f"using {_DEFAULT_STABLE_SECONDS}."
+        )
+        if warnings is not None:
+            warnings.append(message)
+        return _DEFAULT_STABLE_SECONDS
+    if value < 0:
+        message = (
+            f"SCRUBEXIF_STABLE_SECONDS={raw!r} is negative; "
+            f"using {_DEFAULT_STABLE_SECONDS}."
+        )
+        if warnings is not None:
+            warnings.append(message)
+        return _DEFAULT_STABLE_SECONDS
+    return value
+
+
+def _env_duplicate_policy(warnings: list[str] | None = None) -> str:
+    """Resolve the SCRUBEXIF_ON_DUPLICATE default with safe fallback.
+
+    Args:
+        warnings: Optional fresh list that receives a diagnostic when fallback
+            behavior is required.
+
+    Returns:
+        One of the documented duplicate policies.
+
+    Raises:
+        ValueError: If warnings is not a list or None.
+    """
+    if warnings is not None and not isinstance(warnings, list):
+        raise ValueError("warnings must be a list or None")
+    raw = os.getenv("SCRUBEXIF_ON_DUPLICATE", _DEFAULT_DUPLICATE_POLICY)
+    if raw in _ON_DUPLICATE_CHOICES:
+        return raw
+    message = (
+        f"SCRUBEXIF_ON_DUPLICATE={raw!r} is not one of "
+        f"{'/'.join(_ON_DUPLICATE_CHOICES)}; using "
+        f"{_DEFAULT_DUPLICATE_POLICY!r}."
+    )
+    if warnings is not None:
+        warnings.append(message)
+    return _DEFAULT_DUPLICATE_POLICY
+
+
 def main(argv: list[str] | None = None) -> int:
     stdout = sys.stdout
     if hasattr(stdout, "reconfigure"):
         stdout.reconfigure(line_buffering=True)
+    environment_warnings: list[str] = []
     parser = argparse.ArgumentParser(description="Scrub EXIF metadata from JPEGs.")
     parser.add_argument("files", nargs="*", type=Path, help="Files or directories")
     parser.add_argument("--from-input", action="store_true", help="Use auto mode")
@@ -620,8 +704,8 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="List actions without performing them",
     )
-    parser.add_argument("--on-duplicate", choices=["move", "fail", "delete"],
-                        default=os.getenv("SCRUBEXIF_ON_DUPLICATE", "move"),
+    parser.add_argument("--on-duplicate", choices=list(_ON_DUPLICATE_CHOICES),
+                        default=_env_duplicate_policy(environment_warnings),
                         help=("Verified duplicate handling in auto mode. "
                               "Defaults to 'move' into /photos/errors; "
                               "'fail' leaves the source untouched and returns nonzero; "
@@ -643,8 +727,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--stable-seconds",
-        type=int,
-        default=int(os.getenv("SCRUBEXIF_STABLE_SECONDS", "120")),
+        type=_non_negative_integer,
+        default=_env_stable_seconds(environment_warnings),
         help=(
             "Only process files whose mtime age ≥ this many seconds "
             "(default: 120)"
@@ -665,6 +749,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Write scrubbed files to this directory (default safe mode)")
     parser.add_argument("-v", "--version", action="store_true", help="Show version and license")
     args = parser.parse_args(argv)
+    args.environment_warnings = environment_warnings
 
     return _run(args)
 

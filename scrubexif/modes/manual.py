@@ -125,6 +125,7 @@ def manual_scrub(
                         f"{entry.source_path}"
                     )
                 source_path = entry.source_path
+                summary.begin_input(discovered_entry.path)
                 if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
                     continue
                 if preview:
@@ -184,6 +185,7 @@ def manual_scrub(
         return summary
 
     for discovered_entry in admitted:
+        summary.begin_input(discovered_entry.path)
         if not _revalidate_or_record(summary, discovered_entry, ctx=ctx):
             continue
         f = discovered_entry.path

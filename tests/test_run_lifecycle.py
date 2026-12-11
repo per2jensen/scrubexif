@@ -170,7 +170,8 @@ def test_keyboard_interrupt_returns_130_and_emits_one_summary(
         Raises:
             KeyboardInterrupt: Always, to simulate SIGINT delivery.
         """
-        del args, summary
+        del args
+        summary.begin_input(Path("/photos/input/in-flight.jpg"))
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "_run_inner", interrupt_run)
@@ -182,6 +183,35 @@ def test_keyboard_interrupt_returns_130_and_emits_one_summary(
     assert exit_code == 130
     assert "Run interrupted by the user" in captured.err
     assert captured.out.count("SCRUBEXIF_SUMMARY ") == 1
+    assert "jpeg_total=1" in captured.out
+    assert "failed=1" in captured.out
+    assert "run_errors=1" in captured.out
+    assert "errors=2" in captured.out
+
+
+def test_keyboard_interrupt_without_active_input_records_run_error_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interruption before input activation does not invent a file outcome."""
+
+    def interrupt_run(
+        args: argparse.Namespace,
+        summary: scrub.ScrubSummary,
+    ) -> NoReturn:
+        del args, summary
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_run_inner", interrupt_run)
+    args = argparse.Namespace(version=False, quiet=False)
+
+    exit_code = scrub._run(args)
+
+    captured = capsys.readouterr()
+    assert exit_code == 130
+    assert "jpeg_total=0" in captured.out
+    assert "failed=0" in captured.out
+    assert "run_errors=1" in captured.out
     assert "errors=1" in captured.out
 
 

@@ -49,6 +49,10 @@ def _resolve_state_path_from_env() -> Path | None:
     """
     env = os.getenv("SCRUBEXIF_STATE")
     if env:
+        choice = env.strip().lower()
+        if choice in {"disabled", "none", "-"}:
+            log.info("SCRUBEXIF_STATE=%s disables state tracking.", env)
+            return None
         env_path = Path(env)
         candidate = _validate_writable_path(env_path)
         if candidate:

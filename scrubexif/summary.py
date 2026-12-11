@@ -586,6 +586,37 @@ class ScrubSummary:
         """
         self._report.record(outcome)
 
+    def begin_input(self, path: Path) -> None:
+        """Mark one admitted JPEG as currently being processed.
+
+        Args:
+            path: Classified eligible JPEG entering the processing lifecycle.
+
+        Returns:
+            None.
+
+        Raises:
+            ValueError: If path is invalid.
+            RunReportValidationError: If another input is already active.
+        """
+        self._report.begin_input(path)
+
+    def record_interrupted_active_input(self, diagnostic: str) -> bool:
+        """Record the active JPEG as failed before reporting an interruption.
+
+        Args:
+            diagnostic: Human-readable interruption context.
+
+        Returns:
+            True when an active input was recorded as failed; otherwise False.
+
+        Raises:
+            ValueError: If diagnostic is invalid.
+            RunReportValidationError: If the interrupted outcome cannot be
+                reconciled with the existing report.
+        """
+        return self._report.record_interrupted_active_input(diagnostic)
+
     def update(self, result: ScrubResult) -> None:
         """Add one JPEG processing result to the summary.
 
