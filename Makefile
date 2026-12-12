@@ -41,6 +41,7 @@ REFRESH_CONTROLLER_TESTS := \
 	tests/test_dockerhub_manifest.py \
 	tests/test_grype_sarif_summary.py \
 	tests/test_image_refresh_workflow.py \
+	tests/test_pytest_all_gates.py \
 	tests/test_refresh_source_boundary.py \
 	tests/test_remove_dockerhub_tag.py \
 	tests/test_security_tool_versions.py \

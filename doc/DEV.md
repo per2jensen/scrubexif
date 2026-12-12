@@ -91,8 +91,11 @@ corrupted input.
 ## Full test gate
 
 `pytest-all-gates.sh` cleanly rebuilds the development image with
-`make dev-nuke` and then runs the complete suite in one pytest invocation
-(`-m ""`, which overrides the default marker exclusions).
+`make dev-nuke`, runs the complete suite in one pytest invocation (`-m ""`,
+which overrides the default marker exclusions), then installs the Syft and
+Grype versions pinned in `.github/security-tools.json`. It generates an SPDX
+SBOM for the tested image, refreshes a temporary Grype database, and fails on
+High or Critical findings.
 
 Environment:
 
@@ -100,6 +103,10 @@ Environment:
 - `SKIP_REBUILD=1` — skip the dev-nuke rebuild and reuse an existing image
 - `SOAK_ASSET_DIR` (default `tests/private-assets`)
 - `SOAK_MINUTES`, `SOAK_INTERVAL_SEC`, `SOAK_STABLE_SECONDS`, `SOAK_BATCH`
+
+The security gate requires network access to install the pinned tools and
+download vulnerability data. Its tools, SBOM, SARIF report, and database cache
+are created in a temporary directory and removed when the script exits.
 
 ```bash
 ./pytest-all-gates.sh

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 - not released
+## 0.9.0 - 2026-12-12
 
 ### Fixed
 
@@ -19,6 +19,12 @@
   remain silent.
 - `SCRUBEXIF_STATE=disabled` (and `none`, `-`) now disables state tracking,
   matching the `--state-file` CLI values.
+
+### Tests
+
+- The full local test gate now installs the pinned Syft and Grype releases,
+  generates an SPDX SBOM, refreshes a temporary vulnerability database, and
+  fails on High or Critical findings after the pytest suite passes.
 
 ## 0.8.2 - 2026-12-05
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-__version__ = "0.9.0.dev"
+__version__ = "0.9.0"
 
 __license__ = (
     'Licensed under GNU GENERAL PUBLIC LICENSE v3, see the supplied file "LICENSE" '
