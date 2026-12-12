@@ -97,6 +97,35 @@ jobs:
             EXPECTED_SOURCE_COMMIT="$(git rev-parse "v${BASE_VERSION}^{commit}")" \
             install-refresh-test-dependencies
 
+
+      - name: Cache Grype database
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/grype/db
+          key: grype-db-${{ runner.os }}-${{ env.GRYPE_VERSION }}-${{ env.UBUNTU_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            grype-db-${{ runner.os }}-${{ env.GRYPE_VERSION }}-${{ env.UBUNTU_VERSION }}-
+
+
+      - name: Install Syft and Grype
+        run: |
+          set -euo pipefail
+          curl -sSfL \
+            "https://raw.githubusercontent.com/anchore/syft/${SYFT_VERSION}/install.sh" \
+            | sh -s -- -b /usr/local/bin "${SYFT_VERSION}"
+          curl -sSfL \
+            "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" \
+            | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
+          syft version
+          grype version
+
+      - name: Update Grype database
+        run: |
+          set -euo pipefail
+          grype db update
+          grype db status
+
+
       - name: Test refresh controller
         run: make test-refresh-controller
 
@@ -130,30 +159,13 @@ jobs:
       - name: Verify OCI labels
         run: make FINAL_VERSION="${REFRESH_VERSION}" verify-labels
 
-      - name: Install Syft and Grype
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            "https://raw.githubusercontent.com/anchore/syft/${SYFT_VERSION}/install.sh" \
-            | sh -s -- -b /usr/local/bin "${SYFT_VERSION}"
-          curl -sSfL \
-            "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" \
-            | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
-          syft version
-          grype version
 
       - uses: sigstore/cosign-installer@v3
+
 
       - name: Prepare audit directories
         run: mkdir -p doc/sbom doc/sarif
 
-      - name: Cache Grype database
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/grype/db
-          key: grype-db-${{ runner.os }}-${{ env.GRYPE_VERSION }}-${{ env.UBUNTU_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            grype-db-${{ runner.os }}-${{ env.GRYPE_VERSION }}-${{ env.UBUNTU_VERSION }}-
 
       - name: Generate SPDX SBOM
         run: |
@@ -176,6 +188,7 @@ jobs:
               > "${SARIF_FILE}"
           test -s "${SARIF_FILE}"
 
+          
       - name: Upload Grype SARIF to GitHub Security
         if: always() && steps.grype_scan.outcome != 'skipped'
         uses: github/codeql-action/upload-sarif@v4.39.0
