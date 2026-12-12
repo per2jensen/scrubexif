@@ -22,11 +22,11 @@ CONFIG = REPO_ROOT / ".github" / "security-tools.json"
 
 def test_load_versions_repository_config_returns_exact_release_tags() -> None:
     """The repository configuration contains valid exact release tags."""
-    versions = load_versions(CONFIG)
+    configured = json.loads(CONFIG.read_text(encoding="utf-8"))
 
-    assert versions == SecurityToolVersions(
-        syft="v1.50.0",
-        grype="v0.116.1",
+    assert load_versions(CONFIG) == SecurityToolVersions(
+        syft=configured["syft"],
+        grype=configured["grype"],
     )
 
 
@@ -47,28 +47,28 @@ def test_write_github_environment_valid_versions_appends_both_pins(
     environment_path.write_text("EXISTING=value\n", encoding="utf-8")
 
     write_github_environment(
-        SecurityToolVersions(syft="v1.50.0", grype="v0.116.1"),
+        SecurityToolVersions(syft="v1.50.0", grype="v0.122.1"),
         environment_path,
     )
 
     assert environment_path.read_text(encoding="utf-8") == (
         "EXISTING=value\n"
         "SYFT_VERSION=v1.50.0\n"
-        "GRYPE_VERSION=v0.116.1\n"
+        "GRYPE_VERSION=v0.122.1\n"
     )
 
 
 def test_find_outdated_versions_matching_versions_returns_empty_mapping() -> None:
     """Matching pinned and latest releases require no update."""
-    versions = SecurityToolVersions(syft="v1.50.0", grype="v0.116.1")
+    versions = SecurityToolVersions(syft="v1.50.0", grype="v0.122.1")
 
     assert find_outdated_versions(versions, versions) == {}
 
 
 def test_find_outdated_versions_new_syft_reports_version_difference() -> None:
     """A newer release is reported with both pinned and latest tags."""
-    pinned = SecurityToolVersions(syft="v1.50.0", grype="v0.116.1")
-    latest = SecurityToolVersions(syft="v1.51.0", grype="v0.116.1")
+    pinned = SecurityToolVersions(syft="v1.50.0", grype="v0.122.1")
+    latest = SecurityToolVersions(syft="v1.51.0", grype="v0.122.1")
 
     assert find_outdated_versions(pinned, latest) == {
         "syft": ("v1.50.0", "v1.51.0"),
@@ -80,6 +80,7 @@ def test_main_current_versions_returns_success_and_writes_summary(
 ) -> None:
     """The monthly check succeeds when both pins are current."""
     summary = tmp_path / "summary.md"
+    pinned = load_versions(CONFIG)
 
     result = main(
         [
@@ -87,9 +88,9 @@ def test_main_current_versions_returns_success_and_writes_summary(
             "--config",
             str(CONFIG),
             "--latest-syft",
-            "v1.50.0",
+            pinned.syft,
             "--latest-grype",
-            "v0.116.1",
+            pinned.grype,
             "--github-summary",
             str(summary),
         ],
@@ -104,6 +105,7 @@ def test_main_outdated_version_returns_failure_and_writes_summary(
 ) -> None:
     """The monthly check fails visibly when a pinned tool is outdated."""
     summary = tmp_path / "summary.md"
+    pinned = load_versions(CONFIG)
 
     result = main(
         [
@@ -111,9 +113,9 @@ def test_main_outdated_version_returns_failure_and_writes_summary(
             "--config",
             str(CONFIG),
             "--latest-syft",
-            "v1.51.0",
+            "v9.9.9",
             "--latest-grype",
-            "v0.116.1",
+            pinned.grype,
             "--github-summary",
             str(summary),
         ],
