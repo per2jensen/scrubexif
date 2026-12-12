@@ -1844,5 +1844,47 @@
       "runner": "Linux-X64",
       "github_run_id": "47508079747"
     }
+  },
+  {
+    "build_number": 62,
+    "tag": "0.9.0",
+    "base_image": "scrubexif-base:24.04-0.9.0",
+    "git_revision": "de4cb05",
+    "created": "2026-12-12T09:50:01Z",
+    "dockerhub_tag_url": "https://hub.docker.com/r/per2jensen/scrubexif/tags/0.9.0",
+    "digest": "sha256:34e06d77655758696241c16b55b8cbed5aeeede08287a32df48d3182a0267dd4",
+    "image_id": "sha256:659bb4d3196a93c3122f355060b207cf67ac07051229e68542b90a22b8133395",
+    "security_tools": {
+      "syft": "v1.50.0",
+      "grype": "v0.122.1"
+    },
+    "grype_scan": {
+      "file": "grype-results-0.9.0.sarif",
+      "total": 190,
+      "counts": {
+        "critical": 0,
+        "high": 0,
+        "medium": 178,
+        "low": 12,
+        "negligible": 0,
+        "warning": 0,
+        "note": 0,
+        "info": 0,
+        "unknown": 0
+      }
+    },
+    "sbom": {
+      "file": "sbom-0.9.0.spdx.json",
+      "release_asset_url": "https://github.com/per2jensen/scrubexif/releases/download/v0.9.0/sbom-0.9.0.spdx.json"
+    },
+    "cosign": {
+      "signed": true,
+      "rekor_log_entry": "https://search.sigstore.dev/?logIndex=4367181321",
+      "image_digest": "per2jensen/scrubexif@sha256:34e06d77655758696241c16b55b8cbed5aeeede08287a32df48d3182a0267dd4"
+    },
+    "build": {
+      "runner": "Linux-X64",
+      "github_run_id": "48959190970"
+    }
   }
 ]
