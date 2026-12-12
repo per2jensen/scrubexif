@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Final image builds now upgrade installed Ubuntu packages after refreshing
+  apt metadata, so refreshes include published security updates even before
+  Canonical rebuilds the `ubuntu:24.04` base tag.
 - `SIGINT` and `SIGTERM` now record the classified JPEG currently being
   processed as a failed input with reason code `interrupted`, instead of leaving
   the in-flight file out of `jpeg_total`, `examined`, and `failed`.

@@ -48,6 +48,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 COPY --from=builder /wheels /wheels
 
 RUN apt-get update && \
+    # A pulled base tag can still contain packages older than Ubuntu's current
+    # security repositories. Upgrade first so the final image includes them.
+    apt-get upgrade -y && \
     apt-get install -y --no-install-recommends --no-install-suggests \
         python3 \
         python3-pip \

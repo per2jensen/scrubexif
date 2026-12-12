@@ -12,6 +12,7 @@ WORKFLOW = (
     / "release.yml"
 )
 MAKEFILE = WORKFLOW.parents[2] / "Makefile"
+DOCKERFILE = WORKFLOW.parents[2] / "Dockerfile"
 
 
 def _workflow_text() -> str:
@@ -42,6 +43,18 @@ def test_release_workflow_builds_from_scratch_and_tests_final_image() -> None:
     assert 'make FINAL_VERSION="${FINAL_VERSION}" test-release' in workflow
     assert 'EXPECTED_CLI_VERSION="${FINAL_VERSION}"' in workflow
     assert 'make FINAL_VERSION="${FINAL_VERSION}" verify-labels' in workflow
+
+
+def test_final_image_upgrades_installed_ubuntu_packages() -> None:
+    """Final image builds apply repository updates before runtime installs."""
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    final_stage = dockerfile.split("FROM ubuntu:24.04 AS final", maxsplit=1)[1]
+
+    update_position = final_stage.index("apt-get update")
+    upgrade_position = final_stage.index("apt-get upgrade -y")
+    install_position = final_stage.index("apt-get install -y")
+
+    assert update_position < upgrade_position < install_position
 
 
 def test_release_workflow_scans_the_attested_sbom() -> None:

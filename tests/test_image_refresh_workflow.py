@@ -33,6 +33,13 @@ def test_image_refresh_workflow_schedules_saturday_refresh() -> None:
     assert "workflow_dispatch:" in workflow
 
 
+def test_image_refresh_workflow_builds_with_a_fresh_base() -> None:
+    """Refresh builds pull the latest base and bypass stale Docker layers."""
+    workflow = _workflow_text()
+
+    assert 'DOCKER_BUILD_FLAGS="--pull --no-cache"' in workflow
+
+
 def test_image_refresh_workflow_publishes_latest_after_attestation() -> None:
     """The trusted latest tag moves only after attestation and audit persistence."""
     workflow = _workflow_text()
@@ -41,6 +48,20 @@ def test_image_refresh_workflow_publishes_latest_after_attestation() -> None:
     audit_position = workflow.index("- name: Record audited immutable refresh")
     latest_position = workflow.index("- name: Publish audited refresh as latest")
     assert attest_position < audit_position < latest_position
+
+
+def test_image_refresh_workflow_scans_before_registry_publication() -> None:
+    """SBOM and Grype run after image checks but before registry publication."""
+    workflow = _workflow_text()
+
+    verify_labels_position = workflow.index("- name: Verify OCI labels")
+    sbom_position = workflow.index("- name: Generate SPDX SBOM")
+    grype_position = workflow.index("- name: Scan image with Grype")
+    docker_login_position = workflow.index("- name: Log in to Docker Hub")
+
+    assert verify_labels_position < sbom_position
+    assert sbom_position < grype_position
+    assert grype_position < docker_login_position
 
 
 def test_image_refresh_workflow_compresses_artifacts_after_attestation() -> None:

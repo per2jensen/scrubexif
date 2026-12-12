@@ -160,13 +160,6 @@ jobs:
         run: make FINAL_VERSION="${REFRESH_VERSION}" verify-labels
 
 
-      - uses: sigstore/cosign-installer@v3
-
-
-      - name: Prepare audit directories
-        run: mkdir -p doc/sbom doc/sarif
-
-
       - name: Generate SPDX SBOM
         run: |
           set -euo pipefail
@@ -187,6 +180,14 @@ jobs:
               -o sarif \
               > "${SARIF_FILE}"
           test -s "${SARIF_FILE}"
+
+
+
+
+      - name: Prepare audit directories
+        run: mkdir -p doc/sbom doc/sarif
+
+
 
           
       - name: Upload Grype SARIF to GitHub Security
@@ -249,6 +250,10 @@ jobs:
           python3 scripts/remove_dockerhub_tag.py \
             --repo "${DOCKERHUB_REPO}" \
             --tag "${REFRESH_VERSION}"
+
+            
+      - uses: sigstore/cosign-installer@v3
+
 
       - name: Sign image digest with cosign
         id: cosign_sign
