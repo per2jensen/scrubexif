@@ -65,8 +65,8 @@
       "label": "Daily max: 189"
     }
   ],
-  "total_clones": 12189,
-  "unique_clones": 5650,
+  "total_clones": 12385,
+  "unique_clones": 5705,
   "daily": [
     {
       "count": 41,
@@ -2647,6 +2647,16 @@
       "timestamp": "2026-12-11T00:00:00Z",
       "count": 12,
       "uniques": 7
+    },
+    {
+      "timestamp": "2026-12-12T00:00:00Z",
+      "count": 75,
+      "uniques": 29
+    },
+    {
+      "timestamp": "2026-12-13T00:00:00Z",
+      "count": 121,
+      "uniques": 26
     }
   ]
 }
