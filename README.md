@@ -30,22 +30,59 @@
 
 **Docker Hub**: [per2jensen/scrubexif](https://hub.docker.com/r/per2jensen/scrubexif)
 
-## License
-
-GPL-3.0-or-later
-
-Licensed under GNU GENERAL PUBLIC LICENSE v3, see the supplied file "LICENSE" for details.
-
-THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW, not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-See section 15 and section 16 in the supplied "LICENSE" file.
-
 ## High‑trust EXIF removal with a transparent supply chain
 
 Removes common privacy-sensitive JPEG metadata—including GPS coordinates, serial numbers, and maker notes—using a byte-level APP wipe followed by an allowlisted metadata rebuild.
 
 Verify the integrity and origin of every published release and refresh image using Sigstore signatures, and review the accompanying vulnerability scan.
 
-**Output safety behavior**: `scrubexif` builds each JPEG in a private temporary
+> **High-stakes use**: Independently verify the resulting files before publishing or distributing them.
+
+## Key Features
+
+- Scrubexif is JPEG‑only by design. This avoids format‑specific edge cases and ensures predictable behavior.
+- Allowlist-based scrubbing: jpegtran discards input JPEG APP metadata (including unknown/proprietary vendor segments), then ExifTool writes back a small allowlist of technical tags (exposure, ISO, focal length, orientation). JPEG/JFIF structural fields may remain or be regenerated.
+- Removes common privacy-sensitive metadata, including GPS coordinates, serial numbers, and maker notes
+- Preserves color profiles (ICC) by default; normal mode re-embeds the ICC profile after the `jpegtran` strip
+- Auto mode audits and compares same-name files before applying duplicate handling (`--on-duplicate move|fail|delete`; default `move`)
+- Optional stability gate for hot upload directories  (e.g., PhotoSync, rclone, FTP uploads) (`--stable-seconds`, `--state-file`)
+- Metadata inspection and dry-run support (`--show-tags`, `--preview`, `--dry-run`)
+- Optional stamping of copyright and comment into EXIF/XMP (`--copyright`, `--comment`)
+- Hardened container examples using a read-only root filesystem, a writable `/tmp` tmpfs, and no-new-privileges
+
+## Quick Start
+
+### Simple command line usage (default safe mode, non-destructive)
+
+Scrub all JPEGs in the **current directory** (`$PWD`) and write cleaned copies to `$PWD/output/`:
+
+```bash
+RUN_AS_UID=${RUN_AS_UID:-$(id -u)}
+RUN_AS_GID=${RUN_AS_GID:-$(id -g)}
+if [ "$RUN_AS_UID" -eq 0 ]; then
+    echo "Running as root is not allowed"
+    exit 1
+fi
+docker run --rm \
+  --user "$RUN_AS_UID:$RUN_AS_GID" \
+  -v "$PWD:/photos" \
+  per2jensen/scrubexif:latest
+```
+
+**Verify the results:**
+Verify that the sensitive metadata you expect to remove is absent and that only the intended technical tags remain.
+
+### Worth noting
+
+- scans **your current directory** (`$PWD`) for `*.jpg` / `*.jpeg` (also in capital letters)
+- writes scrubbed copies to **$PWD/output/** (or a custom `--output` dir)  
+- leaves the originals untouched in **$PWD/**
+- refuses to run if the `$PWD/output` directory already exists
+- prints host paths by default (use `--show-container-paths` to include `/photos/...` paths)
+
+### Output safety behavior
+
+`scrubexif` builds each JPEG in a private temporary
 directory outside the output folder, then independently parses the completed
 JPEG against the active metadata policy. Only those audited bytes are copied to
 a hidden `.part` file in the output folder and atomically published. A failed or
@@ -58,41 +95,9 @@ Before stripping metadata in `--paranoia` mode, scrubexif losslessly applies the
 EXIF orientation transform, so a photo does not appear rotated after the
 `Orientation` tag is removed.
 
-> **High-stakes use**: Independently verify the resulting files before publishing or distributing them.
-
 Detailed behavior and CLI reference → [`DETAILS.md`](doc/DETAILS.md)
 
 Step-by-step safe usage examples → [`EXAMPLES.md`](doc/EXAMPLES.md)
-
-## Quick Start
-
-### Simple command line usage (default safe mode, non-destructive)
-
-Scrub all JPEGs in the **current directory** (`$PWD`) and write cleaned copies to `$PWD/output/`:
-
-````bash
-RUN_AS_UID=${RUN_AS_UID:-$(id -u)}
-RUN_AS_GID=${RUN_AS_GID:-$(id -g)}
-if [ "$RUN_AS_UID" -eq 0 ]; then
-    echo "Running as root is not allowed"
-    exit 1
-fi
-docker run --rm \
-  --user "$RUN_AS_UID:$RUN_AS_GID" \
-  -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.9.0
-````
-
-**Verify the results:**
-Verify that the sensitive metadata you expect to remove is absent and that only the intended technical tags remain.
-
-Worth noting:
-
-- scans **your current directory** (`$PWD`) for `*.jpg` / `*.jpeg` (also in capital letters)
-- writes scrubbed copies to **$PWD/output/** (or a custom `--output` dir)  
-- leaves the originals untouched in **$PWD/**
-- refuses to run if the `$PWD/output` directory already exists
-- prints host paths by default (use `--show-container-paths` to include `/photos/...` paths)
 
 ### Demo script
 
@@ -104,7 +109,7 @@ The [demo script](https://github.com/per2jensen/scrubexif/blob/main/scripts/scru
 - send notifications to desktop
 
 The demo requires the schema-2 summary contract from scrubexif 0.8.0 or newer.
-It runs `per2jensen/scrubexif:0.9.0` by default; set `SCRUBEXIF_IMAGE` to use a
+It runs `per2jensen/scrubexif:latest` by default; set `SCRUBEXIF_IMAGE` to use a
 different schema-2-compatible image.
 
 ### Write to specific directory
@@ -113,7 +118,7 @@ Use `-o` to control where scrubbed files are written.
 
 **Output to a subdirectory of `$PWD`** — `scrubexif` creates it if it does not exist:
 
-````bash
+```bash
 RUN_AS_UID=${RUN_AS_UID:-$(id -u)}
 RUN_AS_GID=${RUN_AS_GID:-$(id -g)}
 if [ "$RUN_AS_UID" -eq 0 ]; then
@@ -123,9 +128,9 @@ fi
 docker run --rm \
     --user "$RUN_AS_UID:$RUN_AS_GID" \
     -v "$PWD:/photos" \
-    per2jensen/scrubexif:0.9.0 \
+    per2jensen/scrubexif:latest \
     -o scrubbed
-````
+```
 
 Scrubbed files are written to `$PWD/scrubbed/`. Because `-o` is explicitly
 supplied, a pre-existing `scrubbed/` directory is accepted; without `-o`, the
@@ -138,7 +143,7 @@ default.
 
 **Output to an arbitrary host directory** — mount it independently and pass the container path to `-o`:
 
-````bash
+```bash
 RUN_AS_UID=${RUN_AS_UID:-$(id -u)}
 RUN_AS_GID=${RUN_AS_GID:-$(id -g)}
 if [ "$RUN_AS_UID" -eq 0 ]; then
@@ -149,9 +154,9 @@ docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   -v "$PWD:/photos" \
   -v "/tmp/scrub-test:/scrubbed" \
-  per2jensen/scrubexif:0.9.0 \
+  per2jensen/scrubexif:latest \
   -o /scrubbed
-````
+```
 
 `-v "/tmp/scrub-test:/scrubbed"` maps `/tmp/scrub-test` on the host to `/scrubbed` inside the
 container. `-o /scrubbed` tells `scrubexif` to write there. Because `-o` was explicitly supplied,
@@ -171,7 +176,7 @@ If a scrub fails, no output file should be created for that JPEG; processing con
 What happens on failed scrubs depends on the mode `scrubexif` is run in:
 
 - **Default safe mode** (the one-liner): failed files stay in the original directory, and **no file is written to the output directory** for those failures.
-- **Auto mode** (`--from-input`): Failed files are archived in processed/ for inspection when possible. If archival also fails, the original remains in place and the run reports an error.
+- **Auto mode** (`--from-input`): Failed files are archived in `processed/` for inspection when possible. If archival also fails, the original remains in place and the run reports an error.
 - **Manual (destructive) in-place** (`--clean-inline`): a failure leaves the original unchanged; there is no output directory involved.
 
 ### Hardened (destructive) in-line scrub (current directory)
@@ -185,12 +190,12 @@ if [ "$RUN_AS_UID" -eq 0 ]; then
     echo "Running as root is not allowed"
     exit 1
 fi
-docker run -it --rm \
+docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.9.0 --clean-inline
+  per2jensen/scrubexif:latest --clean-inline
 ```
 
 ---
@@ -218,12 +223,12 @@ if [ "$RUN_AS_UID" -eq 0 ]; then
     echo "Running as root is not allowed"
     exit 1
 fi
-docker run -it --rm \
+docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.9.0 --clean-inline --rename "%r8" --recursive
+  per2jensen/scrubexif:latest --clean-inline --rename "%r8" --recursive
 
 # Keep your camera prefix, remove the timestamp
 RUN_AS_UID=${RUN_AS_UID:-$(id -u)}
@@ -232,12 +237,12 @@ if [ "$RUN_AS_UID" -eq 0 ]; then
     echo "Running as root is not allowed"
     exit 1
 fi
-docker run -it --rm \
+docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
   -v "$PWD:/photos" \
-  per2jensen/scrubexif:0.9.0 --clean-inline --rename "D80_%r6" --recursive
+  per2jensen/scrubexif:latest --clean-inline --rename "D80_%r6" --recursive
 ```
 
 `--paranoia` implies `--rename "%r8"` when no `--rename` is given.  
@@ -267,7 +272,7 @@ if [ "$RUN_AS_UID" -eq 0 ]; then
     echo "Running as root is not allowed"
     exit 1
 fi
-docker run -it --rm \
+docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
@@ -275,7 +280,7 @@ docker run -it --rm \
   -v "$PWD/scrubbed:/photos/output" \
   -v "$PWD/processed:/photos/processed" \
   -v "$PWD/errors:/photos/errors" \
-  per2jensen/scrubexif:0.9.0 --from-input
+  per2jensen/scrubexif:latest --from-input
 ```
 
 These are the physical directories used on your file system:
@@ -346,7 +351,7 @@ if [ "$RUN_AS_UID" -eq 0 ]; then
     echo "Running as root is not allowed"
     exit 1
 fi
-docker run -it --rm \
+docker run --rm \
   --user "$RUN_AS_UID:$RUN_AS_GID" \
   --read-only --security-opt no-new-privileges \
   --tmpfs /tmp \
@@ -356,18 +361,6 @@ docker run -it --rm \
 
 Any arguments appended to `docker run … scrubexif:*` are forwarded to the underlying
 `python3 -m scrubexif.scrub` entrypoint.
-
-## Key Features
-
-- Scrubexif is JPEG‑only by design. This avoids format‑specific edge cases and ensures predictable behavior.
-- Allowlist-based scrubbing: jpegtran discards input JPEG APP metadata (including unknown/proprietary vendor segments), then ExifTool writes back a small allowlist of technical tags (exposure, ISO, focal length, orientation). JPEG/JFIF structural fields may remain or be regenerated
-- Removes common privacy-sensitive metadata, including GPS coordinates, serial numbers, and maker notes
-- Preserves color profiles (ICC) by default; normal mode re-embeds the ICC profile after the `jpegtran` strip
-- Auto mode audits and compares same-name files before applying duplicate handling (`--on-duplicate move|fail|delete`; default `move`)
-- Optional stability gate for hot upload directories  (e.g., PhotoSync, rclone, FTP uploads) (`--stable-seconds`, `--state-file`)
-- Metadata inspection and dry-run support (`--show-tags`, `--preview`, `--dry-run`)
-- Optional stamping of copyright and comment into EXIF/XMP (`--copyright`, `--comment`)
-- Hardened container examples using a read-only root filesystem, a writable `/tmp` tmpfs, and no-new-privileges
 
 ## Acknowledgements
 
@@ -385,7 +378,7 @@ Every release image is **cryptographically signed** using [cosign](https://githu
 **Verify any release in one command** (requires [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)):
 
 ```bash
-cosign verify per2jensen/scrubexif:0.9.0 \
+cosign verify per2jensen/scrubexif:latest \
   --certificate-identity="https://github.com/per2jensen/scrubexif/.github/workflows/release.yml@refs/heads/main" \
   --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
 ```
@@ -399,7 +392,7 @@ Full details on installation, verification, and what the certificate fields mean
 
 The `:latest` image is rebuilt every Saturday from the exact source of the
 latest stable release. A successful refresh is tested, scanned, signed, and
-published with an immutable numeric suffix such as `:0.9.0`. Weekly
+published with an immutable numeric suffix such as `:latest`. Weekly
 refreshes do not change the stable release version shown in this README; their
 complete audit trail is recorded in `doc/build-history.json`, with compressed
 SBOM and SARIF files stored under `doc/`.
@@ -412,30 +405,32 @@ SBOM and SARIF files stored under `doc/`.
 
 ## Common Options
 
-    --from-input          auto mode
-    --clean-inline        in-place scrub (destructive)
-    --max-files N         limit JPEG operation attempts; skipped/unsupported files do not count
-    --rename FORMAT       rename output files using a format string (see doc/rename-spec.md)
-    --rename-plan-max-files N      planning file-count circuit breaker (default: 250000)
-    --rename-plan-timeout-seconds S planning time circuit breaker (default: 1800)
-    --rename-plan-max-mib MIB       planning storage circuit breaker (default: 512)
-    --show-container-paths include container paths in output
-    -q, --quiet           no output on success
-    --preview             scrub/audit all in-scope JPEGs temporarily; unavailable in auto mode
-    --paranoia            discard input APP metadata without restoring EXIF/XMP/IPTC/ICC; write one canonical JFIF header
-    --comment             stamp comment into EXIF/XMP
-    --copyright           stamp copyright into EXIF/XMP
-    --on-duplicate        move | fail | delete (default: move)
-    --stable-seconds N    intake stability window
-    --state-file PATH     override queue DB
-    --debug               shortcut for --log-level debug
-    --log-level LEVEL     debug | info | warn | error | crit (default: info)
-    -r, --recursive       recurse into directories
-    --show-tags MODE      before | after | both
-    --dry-run             print planned actions without writing
-    --delete-original     delete originals instead of archiving (auto mode)
-    -v, --version         show version and license
-    -o, --output DIR      write scrubbed files to DIR (default safe mode)
+| Option | Default value (if any) | Description |
+| --- | --- | --- |
+| `--from-input` | off | auto mode |
+| `--clean-inline` | off | in-place scrub (destructive) |
+| `--max-files N` | none | limit JPEG operation attempts; skipped/unsupported files do not count |
+| `--rename FORMAT` | none | rename output files using a format string (see doc/rename-spec.md) |
+| `--rename-plan-max-files N` | `250000` | planning file-count circuit breaker |
+| `--rename-plan-timeout-seconds S` | `1800` | planning time circuit breaker |
+| `--rename-plan-max-mib MIB` | `512` | planning storage circuit breaker |
+| `--show-container-paths` | off | include container paths in output |
+| `-q`, `--quiet` | off | no output on success |
+| `--preview` | off | scrub/audit all in-scope JPEGs temporarily; unavailable in auto mode |
+| `--paranoia` | off | discard input APP metadata without restoring EXIF/XMP/IPTC/ICC; write one canonical JFIF header |
+| `--comment` | none | stamp comment into EXIF/XMP |
+| `--copyright` | none | stamp copyright into EXIF/XMP |
+| `--on-duplicate` | `move` | move \| fail \| delete |
+| `--stable-seconds N` | `120` | intake stability window |
+| `--state-file PATH` | auto-selected | override queue DB |
+| `--debug` | off | shortcut for `--log-level debug` |
+| `--log-level LEVEL` | `info` | debug \| info \| warn \| error \| crit |
+| `-r`, `--recursive` | off | recurse into directories |
+| `--show-tags MODE` | none | before \| after \| both |
+| `--dry-run` | off | print planned actions without writing |
+| `--delete-original` | off | delete originals instead of archiving (auto mode) |
+| `-v`, `--version` | off | show version and license |
+| `-o`, `--output DIR` | none | write scrubbed files to DIR (default safe mode) |
 
 Full CLI reference → [`DETAILS.md`](https://github.com/per2jensen/scrubexif/blob/main/doc/DETAILS.md)
 
@@ -487,7 +482,7 @@ ExecStart=/usr/bin/docker run --rm \
   -v /photoprism/sooc:/photos/output \
   -v /photoprism/processed:/photos/processed \
   -v /photoprism/errors:/photos/errors \
-  per2jensen/scrubexif:0.9.0 --from-input --stable-seconds 10
+  per2jensen/scrubexif:latest --from-input --stable-seconds 10
 ```
 
 Create all four host directories first and ensure UID 1000, the image's default
@@ -522,7 +517,16 @@ that validates schema-2 summaries and indexes only newly published outputs.
     make test        # make dev image and run full test suite
     pytest -m soak   # optional 10 min run or try scripts/soak.sh
 
----
+## License
+
+GPL-3.0-or-later
+
+Licensed under GNU GENERAL PUBLIC LICENSE v3, see the supplied file "LICENSE" for details.
+
+THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW, not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See section 15 and section 16 in the supplied "LICENSE" file.
+
+## Links
 
 **GitHub**: [per2jensen/scrubexif](https://github.com/per2jensen/scrubexif)
 
