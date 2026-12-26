@@ -1930,5 +1930,49 @@
       "github_run_url": "https://github.com/per2jensen/scrubexif/actions/runs/50444559981",
       "controller_git_revision": "d74e54bbbf393d789193a4b567f1d1d17e8a2555"
     }
+  },
+  {
+    "build_number": 64,
+    "tag": "0.9.0-2",
+    "base_image": "ubuntu:24.04",
+    "git_revision": "de4cb05",
+    "created": "2026-12-26T04:45:01Z",
+    "dockerhub_tag_url": "https://hub.docker.com/layers/per2jensen/scrubexif/0.9.0-2/images/sha256:7e8901bcbdc4f962c961bcc955680b62d5f59e930670c841e8da9c4735cb10b2",
+    "digest": "sha256:7e8901bcbdc4f962c961bcc955680b62d5f59e930670c841e8da9c4735cb10b2",
+    "image_id": "sha256:499ed13217d833034947a183006481090a98e7aa03fc4d912f8d565622723f30",
+    "security_tools": {
+      "syft": "v1.50.0",
+      "grype": "v0.122.1"
+    },
+    "grype_scan": {
+      "file": "grype-scrubexif-0.9.0-2-2026-12-26T04-40-47Z.sarif.gz",
+      "total": 97,
+      "counts": {
+        "critical": 0,
+        "high": 0,
+        "medium": 85,
+        "low": 12,
+        "negligible": 0,
+        "warning": 0,
+        "note": 0,
+        "info": 0,
+        "unknown": 0
+      }
+    },
+    "sbom": {
+      "file": "doc/sbom/sbom-scrubexif-0.9.0-2-2026-12-26T04-40-47Z.spdx.json.gz",
+      "release_asset_url": "no release asset - scheduled image refresh"
+    },
+    "cosign": {
+      "signed": true,
+      "rekor_log_entry": "https://search.sigstore.dev/?logIndex=4591399414",
+      "image_digest": "per2jensen/scrubexif@sha256:7e8901bcbdc4f962c961bcc955680b62d5f59e930670c841e8da9c4735cb10b2"
+    },
+    "build": {
+      "runner": "Linux-X64",
+      "github_run_id": "51898059264",
+      "github_run_url": "https://github.com/per2jensen/scrubexif/actions/runs/51898059264",
+      "controller_git_revision": "1146fd4d2e61092c9d95f1e1cf95ff59a0a0e033"
+    }
   }
 ]
